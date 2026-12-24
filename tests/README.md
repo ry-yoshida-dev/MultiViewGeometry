@@ -15,4 +15,5 @@ Pytest suite for the `multi_view_geometry` package. Synthetic scenes cover ordin
 | [test_absolute_pose.py](test_absolute_pose.py) | P3P solutions of each method in generic, narrow, far, and degenerate scenes, residuals, retraction, and consensus with outliers |
 | [test_triangulation.py](test_triangulation.py) | Intersections and angular costs of each method, ray groups, consensus, weighted solutions, and batched triangulation |
 | [test_weighted_refinement.py](test_weighted_refinement.py) | Settings, weight validation, and warm starts of the refinement |
+| [test_linear_algebra.py](test_linear_algebra.py) | Tangent bases of unit vectors |
 | [test_linearization.py](test_linearization.py) | Analytic Jacobians of every model against central differences |

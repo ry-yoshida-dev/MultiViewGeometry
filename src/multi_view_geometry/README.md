@@ -20,5 +20,5 @@ Ray-based geometry of calibrated cameras: input data, poses, the shared weighted
 | [directions.py](directions.py) | `Directions`: validation of 3D vectors and scaling to unit length |
 | [ray_depths.py](ray_depths.py) | `RayDepths`: depths of the closest points of two rays |
 | [ray_angles.py](ray_angles.py) | `RayAngles`: angles in the chord form and smooth differences between rays |
-| [linear_algebra.py](linear_algebra.py) | `LinearAlgebra`: batched small-matrix kernels, closed-form products, and solves with float64 result types |
+| [linear_algebra.py](linear_algebra.py) | `LinearAlgebra`: batched small-matrix kernels, closed-form products, tangent bases, and solves with float64 result types |
 | [py.typed](py.typed) | Marker declaring the package as typed for static analysers |

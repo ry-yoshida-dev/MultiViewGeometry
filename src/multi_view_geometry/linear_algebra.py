@@ -76,6 +76,21 @@ class LinearAlgebra:
         return (np.eye(3) - outer) / scales[..., np.newaxis, np.newaxis]
 
     @staticmethod
+    def tangent_bases(units: Float64Array) -> Float64Array:
+        """
+        Return orthonormal bases (..., 3, 2) of the planes normal to unit vectors (..., 3).
+
+        The first column is normal to the vector and to the coordinate axis it is
+        least aligned with, and the second completes the right-handed frame
+        ``(b1, b2, u)``: ``b1 x b2 = u``, ``u x b1 = b2`` and ``u x b2 = -b1``.
+        """
+        axes = np.argmin(np.abs(units), axis=-1)
+        first = LinearAlgebra.cross(units, np.eye(3)[axes])
+        first /= LinearAlgebra.norms(first)[..., np.newaxis]
+        second = LinearAlgebra.cross(units, first)
+        return np.stack([first, second], axis=-1)
+
+    @staticmethod
     def regular_solve(
         matrices: Float64Array, right_hand_sides: Float64Array
     ) -> tuple[Float64Array, BoolArray]:

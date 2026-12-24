@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from abc import ABC
 from dataclasses import dataclass, field
-from typing import cast, override
+from typing import override
 
 import numpy as np
 from array_type import Float64Array, IntegerArray
@@ -225,9 +225,4 @@ class RelativePoseSolver(Solver[RayPairs, Pose], ABC):
     @staticmethod
     def _tangents(translation: Float64Array) -> Float64Array:
         # An orthonormal basis (3, 2) of the plane normal to a unit translation.
-        axis = int(np.argmin(np.abs(translation)))
-        basis = cast(Float64Array, np.eye(3)[axis])
-        first = LinearAlgebra.cross(translation, basis)
-        first /= LinearAlgebra.norms(first)
-        second = LinearAlgebra.cross(translation, first)
-        return np.stack([first, second], axis=-1)
+        return LinearAlgebra.tangent_bases(translation)
