@@ -8,7 +8,7 @@ version = "0.1.0"
 authors = [
   { name = "Ryuto Yoshida" },
 ]
-description = "Ray-based minimal solvers for any camera model: relative pose by the five- and eight-point methods, absolute pose by P3P, and triangulation, as sample consensus solvers."
+description = "Ray-based minimal solvers for any camera model: relative pose by the five- and eight-point methods, absolute pose by P3P, homographies with their decomposition, and triangulation, as sample consensus solvers."
 readme = "README.md"
 requires-python = ">=3.12"
 classifiers = [

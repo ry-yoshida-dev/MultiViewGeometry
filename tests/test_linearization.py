@@ -9,6 +9,8 @@ from multi_view_geometry import (
     EightPointRelativePoseSolver,
     EpipolarDistance,
     FivePointRelativePoseSolver,
+    HomographyDistance,
+    HomographySolver,
     P3PSolver,
     PointRays,
     RayPairs,
@@ -58,12 +60,30 @@ def triangulation_problem() -> tuple[Float64Array, Float64Array]:
     return point, ViewRays(centers, directions).rows
 
 
+def homography_problem() -> tuple[Float64Array, Float64Array]:
+    generator = np.random.default_rng(4)
+    rotation = random_rotation(generator)
+    translation = generator.normal(scale=0.3, size=3)
+    normal = unit(np.array([0.2, -0.3, 1.0]))
+    # Rays in every direction, toward the plane n . X = 1 or away from it.
+    directions = unit(generator.normal(size=(40, 3)))
+    points = directions / (directions @ normal)[:, np.newaxis]
+    matrix = rotation + np.outer(translation, normal)
+    rows = RayPairs(
+        add_noise(unit(points), SIGMA, generator),
+        add_noise(unit(points @ rotation.T + translation), SIGMA, generator),
+    ).rows
+    return (matrix / np.linalg.norm(matrix)).ravel(), rows
+
+
 PROBLEMS = [
     (FivePointRelativePoseSolver(distance=EpipolarDistance.ANGULAR), relative_problem),
     (FivePointRelativePoseSolver(distance=EpipolarDistance.SAMPSON), relative_problem),
     (EightPointRelativePoseSolver(), relative_problem),
     (P3PSolver(), absolute_problem),
     (TriangulationSolver(), triangulation_problem),
+    (HomographySolver(distance=HomographyDistance.SAMPSON), homography_problem),
+    (HomographySolver(distance=HomographyDistance.TRANSFER), homography_problem),
 ]
 
 

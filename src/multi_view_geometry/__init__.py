@@ -1,4 +1,13 @@
 from .absolute_pose import P3PMethod, P3PSolver, ReprojectionAngleResidualCalculator
+from .homography import (
+    HomographyDecomposition,
+    HomographyDecompositionMethod,
+    HomographyDistance,
+    HomographyMatrix,
+    HomographyResidualCalculator,
+    HomographySolver,
+    PlanarPose,
+)
 from .point_rays import PointRays
 from .pose import Pose
 from .ray_pairs import RayPairs
@@ -33,9 +42,16 @@ __all__ = [
     "EpipolarResidualCalculator",
     "EssentialMatrices",
     "FivePointRelativePoseSolver",
+    "HomographyDecomposition",
+    "HomographyDecompositionMethod",
+    "HomographyDistance",
+    "HomographyMatrix",
+    "HomographyResidualCalculator",
+    "HomographySolver",
     "Linearization",
     "P3PMethod",
     "P3PSolver",
+    "PlanarPose",
     "PointRays",
     "Pose",
     "RayPairs",
