@@ -11,7 +11,16 @@ Minimal solvers for the geometry of calibrated cameras, built for [SampleConsens
 | Absolute pose | `P3PSolver` | `PointRays` | 3 | up to 4 | `ReprojectionAngleResidualCalculator` |
 | Triangulation | `TriangulationSolver` | `ViewRays` | 2 | 1 | `TriangulationResidualCalculator` |
 
-Residuals are angles, so divide a pixel threshold by the focal length. Each solver keeps only the poses that put the sample in front of the cameras. Its weighted refinement starts from well-spread minimal samples and minimizes smooth angular residuals by Levenberg-Marquardt; relative poses also start from the linear eight-point solution, so planar scenes work. `RayTriangulator` intersects the rays of many points at once by least squares, with triangulation angles and validity.
+Residuals are angles, so divide a pixel threshold by the focal length. Each solver keeps only the poses that put the sample in front of the cameras. Its weighted refinement starts from the model of the previous round, when SampleConsensus passes one, or from well-spread minimal samples, and minimizes smooth angular residuals by Levenberg-Marquardt with analytic Jacobians; relative poses also start from the linear eight-point solution, so planar scenes work. `RayTriangulator` intersects the rays of many points at once, with triangulation angles and validity.
+
+Each choice of algorithm is one enum, with its trade-offs in the member docstrings:
+
+| Enum | Members (default first) | Used by |
+|---|---|---|
+| `EpipolarDistance` | `ANGULAR` (exact rotation onto an epipolar plane), `SAMPSON` (first order) | `EpipolarResidualCalculator`, relative pose solvers |
+| `P3PMethod` | `LAMBDA_TWIST` (Persson and Nordberg, 2018), `GRUNERT` (quartic by companion eigenvalues) | `P3PSolver` |
+| `TriangulationMethod` | `OPTIMAL_ANGULAR` (Lee and Civera, 2019; Gauss-Newton for more rays), `INVERSE_DEPTH_WEIGHTED_MIDPOINT`, `MIDPOINT` | `TriangulationSolver`, `RayTriangulator` |
+| `DerivativeMethod` | `ANALYTIC`, `CENTRAL_DIFFERENCE` (to verify a model's Jacobians) | `WeightedRefinement` |
 
 ## Installation
 
@@ -51,7 +60,7 @@ relative = SACRunner(
     seed=0,
 ).run(RayPairs(first_rays, second_rays))
 print(
-    relative.model.translation.round(3)
+    relative.model.translation.round(3) + 0.0
 )  # [-1.  0.  0.]: a direction, the scale is unknown
 print(relative.inlier_count)  # 150
 
