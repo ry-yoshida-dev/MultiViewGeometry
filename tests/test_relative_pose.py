@@ -1,6 +1,8 @@
 import numpy as np
+import numpy.typing as npt
 import pytest
-from array_type import Float64Array
+from array_type import BoolArray, Float64Array
+from rotation import RotationVector
 from sample_consensus import MagsacEvaluatorConfig, MsacEvaluatorConfig, SACRunner
 
 from multi_view_geometry import (
@@ -13,7 +15,9 @@ from multi_view_geometry import (
     RayPairs,
     RelativePoseSolver,
 )
+from multi_view_geometry.linear_algebra import LinearAlgebra
 from multi_view_geometry.pose_parameters import PoseParameters
+from multi_view_geometry.relative_pose.solvers import five_point as five_point_module
 
 from .conftest import (
     TwoViewScene,
@@ -282,13 +286,14 @@ def test_exact_decompositions_contain_both_rotations() -> None:
     np.testing.assert_allclose(rotations[0, ...], expected, atol=1e-12)
 
 
-def test_front_poses_choose_the_pose_in_front_from_one_pair() -> None:
+def test_front_poses_choose_the_pose_most_rays_put_in_front() -> None:
     scene = two_view_scene(13)
     matrix = EssentialMatrices.from_poses(scene.rotation, scene.unit_translation)
-    count = len(scene.points)
-    matrices = np.broadcast_to(matrix, (count, 3, 3))
-    rotations, translations = EssentialMatrices.front_poses(
-        matrices, scene.first_rays, scene.second_rays
+    count = 12
+    rows = RayPairs(scene.first_rays, scene.second_rays).rows.reshape(count, 5, 6)
+    matrices = np.broadcast_to(-2.0 * matrix, (count, 3, 3))
+    rotations, translations, is_all_front = EssentialMatrices.front_poses(
+        matrices, rows[..., :3], rows[..., 3:]
     )
     np.testing.assert_allclose(
         rotations, np.broadcast_to(scene.rotation, (count, 3, 3)), atol=1e-12
@@ -296,6 +301,17 @@ def test_front_poses_choose_the_pose_in_front_from_one_pair() -> None:
     np.testing.assert_allclose(
         translations, np.broadcast_to(scene.unit_translation, (count, 3)), atol=1e-12
     )
+    np.testing.assert_array_equal(is_all_front, True)
+    # One ray pair turned behind the cameras is outvoted, and flags the pose.
+    flipped = rows.copy()
+    flipped[:, 0] = -flipped[:, 0]
+    rotations, translations, is_all_front = EssentialMatrices.front_poses(
+        matrices, flipped[..., :3], flipped[..., 3:]
+    )
+    np.testing.assert_allclose(
+        translations, np.broadcast_to(scene.unit_translation, (count, 3)), atol=1e-12
+    )
+    np.testing.assert_array_equal(is_all_front, False)
 
 
 @pytest.mark.parametrize("distance", list(EpipolarDistance))
@@ -319,3 +335,109 @@ def test_consensus_with_each_distance(
     assert pose_errors(result.model.parameters[np.newaxis], scene)[0] < 0.05
     assert np.mean(result.is_inlier[np.logical_not(is_outlier)]) > 0.95
     assert np.mean(result.is_inlier[is_outlier]) < 0.05
+
+
+def hard_samples(count: int, seed: int) -> tuple[Float64Array, Float64Array]:
+    # Minimal samples of planar, nearly planar, purely translating, and narrow
+    # scenes, with the true pose (count, 12) of each.
+    generator = np.random.default_rng(seed)
+    samples: list[Float64Array] = []
+    poses: list[Float64Array] = []
+    for index in range(count):
+        kind = index % 4
+        rotation = np.eye(3)
+        if kind != 2:
+            rotation = np.asarray(
+                RotationVector.from_axis_angle(
+                    axis=generator.normal(size=3), angle=generator.uniform(0.05, 0.5)
+                ).rotation_matrix,
+                np.float64,
+            )
+        translation = unit(generator.normal(size=3))
+        points = generator.uniform(-1.0, 1.0, (5, 3))
+        points[:, 2] += 5.0
+        if kind == 0:
+            points[:, 2] = 5.0 + 0.3 * points[:, 0]
+        elif kind == 1:
+            points[:, 2] = 5.0 + 0.3 * points[:, 1] + 1e-6 * points[:, 2]
+        elif kind == 3:
+            points[:, :2] *= 0.05
+        second = points @ rotation.T + translation
+        samples.append(np.concatenate([unit(points), unit(second)], axis=-1))
+        poses.append(PoseParameters.pack(rotation, translation))
+    return np.stack(samples), np.stack(poses)
+
+
+def smallest_error(poses: Float64Array, truth: Float64Array) -> float:
+    errors = rotation_errors(
+        PoseParameters.rotations(poses), PoseParameters.rotations(truth)
+    ) + np.linalg.norm(
+        PoseParameters.translations(poses) - PoseParameters.translations(truth), axis=-1
+    )
+    return float(np.min(errors, initial=np.inf))
+
+
+def true_pose_errors(samples: Float64Array, truth: Float64Array) -> Float64Array:
+    solver = FivePointRelativePoseSolver()
+    return np.array(
+        [
+            smallest_error(solver.solve_minimal(samples[i : i + 1]), truth[i, :])
+            for i in range(len(samples))
+        ]
+    )
+
+
+def test_five_point_never_loses_the_true_pose_in_hard_scenes() -> None:
+    samples, truth = hard_samples(400, 20)
+    errors = true_pose_errors(samples, truth)
+    # A nearly double root is found less precisely, but never lost.
+    assert np.max(errors) < 1e-4
+    assert np.median(errors) < 1e-12
+
+
+def test_five_point_is_insensitive_to_the_eigenvalue_solver(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Another LAPACK may round the eigenvalues differently, return a real one with
+    # a tiny imaginary part of either sign, or orient the null space differently.
+    samples, truth = hard_samples(200, 21)
+    generator = np.random.default_rng(22)
+    eigenvalues = np.linalg.eigvals
+
+    def perturbed(matrices: Float64Array) -> npt.NDArray[np.complex128]:
+        values = eigenvalues(matrices).astype(np.complex128)
+        scales = np.maximum(1.0, np.abs(values))
+        noise = generator.integers(-64, 65, values.shape) * 2.2e-16 * scales
+        signs = generator.choice([-1.0, 1.0], values.shape)
+        is_real = np.equal(values.imag, 0.0)
+        tilts = np.where(is_real, signs * 1e-14 * scales, 0.0)
+        perturbed_values: npt.NDArray[np.complex128] = values + noise + 1j * tilts
+        return perturbed_values
+
+    monkeypatch.setattr(np.linalg, "eigvals", perturbed)
+    mixing, _ = np.linalg.qr(generator.normal(size=(4, 4)))
+    monkeypatch.setattr(five_point_module, "_BASIS_MIXING", mixing)
+    assert np.max(true_pose_errors(samples, truth)) < 1e-4
+
+
+def test_five_point_retries_a_singular_inverse_iteration(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # The first shift of every candidate is made to look exactly singular, as an
+    # eigenvalue within rounding of the shift can on some platforms.
+    samples, truth = hard_samples(40, 23)
+    solve = LinearAlgebra.regular_solve
+    calls: list[int] = []
+
+    def singular_once(
+        matrices: Float64Array, right_hand_sides: Float64Array
+    ) -> tuple[Float64Array, BoolArray]:
+        solutions, is_regular = solve(matrices, right_hand_sides)
+        if right_hand_sides.shape[-1] == 1:
+            calls.append(len(calls))
+            if len(calls) % 2 == 1:
+                return (solutions, np.zeros_like(is_regular))
+        return (solutions, is_regular)
+
+    monkeypatch.setattr(LinearAlgebra, "regular_solve", staticmethod(singular_once))
+    assert np.max(true_pose_errors(samples, truth)) < 1e-4

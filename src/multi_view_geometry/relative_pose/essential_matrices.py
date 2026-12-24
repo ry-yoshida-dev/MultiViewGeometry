@@ -1,9 +1,10 @@
 from __future__ import annotations
 
 import math
+from typing import cast
 
 import numpy as np
-from array_type import Float64Array, IntegerArray
+from array_type import BoolArray, Float64Array, IntegerArray
 
 from ..linear_algebra import LinearAlgebra
 from ..ray_depths import RayDepths
@@ -106,41 +107,60 @@ class EssentialMatrices:
     @staticmethod
     def front_poses(
         matrices: Float64Array, first: Float64Array, second: Float64Array
-    ) -> tuple[Float64Array, Float64Array]:
+    ) -> tuple[Float64Array, Float64Array, BoolArray]:
         """
-        Split exact essential matrices into the pose that puts one ray pair in front.
+        Split exact essential matrices into the pose with the most rays in front.
 
-        Of the twisted pair, the rotation for which the two depths of the pair share
-        their sign is kept, and the translation takes that sign, so that only one
-        correspondence is triangulated per matrix.
+        Each of the twisted pair of rotations is tried with both signs of the
+        translation. Reversing the translation reverses both depths of every ray
+        pair, so one triangulation per rotation counts the rays in front for both
+        signs, and every ray of the sample votes: no single pair, which may lie near
+        the baseline or at infinity, decides alone.
 
         Parameters
         ----------
         matrices : Float64Array
             Exact essential matrices with shape (K, 3, 3).
         first, second : Float64Array
-            One unit ray pair per matrix, with shape (K, 3).
+            The unit ray pairs of each matrix, with shape (K, N, 3).
 
         Returns
         -------
-        tuple[Float64Array, Float64Array]
-            Rotations (K, 3, 3) and unit translations (K, 3).
+        tuple[Float64Array, Float64Array, BoolArray]
+            Rotations (K, 3, 3), unit translations (K, 3), and whether the pose puts
+            every ray pair in front of both cameras, (K,).
         """
         rotations, translations = EssentialMatrices.exact_decompositions(matrices)
-        rotated = np.squeeze(rotations @ first[:, np.newaxis, :, np.newaxis], -1)
-        expanded_second = second[:, np.newaxis, :]
-        expanded_translations = translations[:, np.newaxis, :]
-        normals = LinearAlgebra.cross(rotated, expanded_second)
-        first_depths = LinearAlgebra.dot(
-            LinearAlgebra.cross(expanded_second, expanded_translations), normals
+        # Depths for the translation +t; those for -t are their negatives.
+        centers = -np.squeeze(
+            np.swapaxes(rotations, -1, -2) @ translations[:, np.newaxis, :, np.newaxis],
+            -1,
         )
-        second_depths = LinearAlgebra.dot(
-            LinearAlgebra.cross(rotated, expanded_translations), normals
+        first_depths, second_depths = RayDepths.closest(
+            np.zeros_like(first[:, np.newaxis]),
+            first[:, np.newaxis],
+            centers[:, :, np.newaxis, :],
+            second[:, np.newaxis] @ rotations,
         )
-        choices = np.where(first_depths[:, 0] * second_depths[:, 0] > 0.0, 0, 1)
+        positive = np.logical_and(
+            np.greater(first_depths, 0.0), np.greater(second_depths, 0.0)
+        )
+        negative = np.logical_and(
+            np.less(first_depths, 0.0), np.less(second_depths, 0.0)
+        )
+        # Counts (K, 4) for (R1, +t), (R2, +t), (R1, -t), (R2, -t).
+        counts = np.concatenate(
+            [np.sum(positive, axis=-1), np.sum(negative, axis=-1)], axis=-1
+        )
+        ray_count = cast(int, first.shape[-2])
+        choices = np.argmax(counts, axis=-1)
         indices = np.arange(len(matrices))
-        signs = np.where(first_depths[indices, choices] < 0.0, -1.0, 1.0)
-        return (rotations[indices, choices], signs[:, np.newaxis] * translations)
+        signs = np.where(choices < 2, 1.0, -1.0)
+        return (
+            rotations[indices, choices % 2],
+            signs[:, np.newaxis] * translations,
+            np.equal(counts[indices, choices], ray_count),
+        )
 
     @staticmethod
     def in_front(

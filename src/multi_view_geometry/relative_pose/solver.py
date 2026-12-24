@@ -198,8 +198,8 @@ class RelativePoseSolver(Solver[RayPairs, Pose], ABC):
         """
         Split exact essential matrices into poses that put every sample ray in front.
 
-        The first correspondence of each sample chooses the pose among the four
-        decompositions; the others only confirm it.
+        Every correspondence of the sample votes for one of the four decompositions,
+        and the pose is kept only if all of them lie in front.
 
         Parameters
         ----------
@@ -215,13 +215,11 @@ class RelativePoseSolver(Solver[RayPairs, Pose], ABC):
         Float64Array
             Poses with shape (K', 12), K' at most K.
         """
-        first = samples[sample_indices, :, :3]
-        second = samples[sample_indices, :, 3:]
-        rotations, translations = EssentialMatrices.front_poses(
-            matrices, first[:, 0], second[:, 0]
+        rotations, translations, is_kept = EssentialMatrices.front_poses(
+            matrices,
+            samples[sample_indices, :, :3],
+            samples[sample_indices, :, 3:],
         )
-        is_front = EssentialMatrices.in_front(rotations, translations, first, second)
-        is_kept = np.all(np.equal(is_front, 1.0), axis=-1)
         return PoseParameters.pack(rotations[is_kept], translations[is_kept])
 
     @staticmethod

@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from typing import override
 
 import numpy as np
-from array_type import Float64Array
+from array_type import BoolArray, Float64Array, IntegerArray
 
 from ...linear_algebra import LinearAlgebra
 from ..essential_matrices import EssentialMatrices
@@ -26,7 +26,11 @@ _PROBE = np.array([0.31, -0.72, 0.18, 0.55, -0.27, 0.64, -0.43, 0.12, 0.83, -0.3
 # Complex eigenvalues within this relative distance of the real axis are polished
 # too; the constraints decide afterwards which of them are solutions.
 _IMAGINARY_TOLERANCE = 1e-2
-_SHIFT = 1e-13
+# Eigenvalues this close to the real axis start once, at their real part.
+_REAL_TOLERANCE = 1e-10
+# Relative offsets of the inverse-iteration shifts, tried in turn while the shifted
+# matrix is singular.
+_SHIFTS = (1e-13, 1e-9, 1e-6)
 _RESIDUAL_TOLERANCE = 1e-9
 _PENDING_TOLERANCE = 1e-4
 _PENDING_ITERATIONS = 6
@@ -41,13 +45,15 @@ class FivePointRelativePoseSolver(RelativePoseSolver):
     epipolar constraints, taken from a QR decomposition. Its ten cubic constraints
     are reduced to a 10 x 10 action matrix whose real eigenvalues give up to ten
     essential matrices per sample. Only the eigenvalues are computed for all ten;
-    the eigenvector of each candidate real eigenvalue follows from one step of
-    inverse iteration, and is polished by Gauss-Newton on the homogeneous
-    constraints before the constraints themselves decide whether it is a real
-    solution, so nearly double roots are neither lost nor kept inaccurate. Each
-    matrix is split without a decomposition, and one correspondence chooses the
-    pose before all five are checked. It works for planar scenes, where the
-    eight-point method degenerates.
+    every eigenvalue near the real axis, however the eigenvalue solver rounded it,
+    starts one step of inverse iteration, retried farther from the eigenvalue if
+    the shifted matrix is singular in floating point. Each start is polished by
+    Gauss-Newton on the homogeneous constraints before the constraints themselves
+    decide whether it is a real solution, so no platform-dependent rounding of the
+    eigenvalues decides, and nearly double roots are neither lost nor kept
+    inaccurate. Each matrix is split without a decomposition, and all five
+    correspondences vote for the pose they put in front. It works for planar
+    scenes, where the eight-point method degenerates.
 
     Parameters
     ----------
@@ -92,41 +98,10 @@ class FivePointRelativePoseSolver(RelativePoseSolver):
         coefficients = FivePointPolynomials.coefficients(bases.reshape(-1, 4, 3, 3))
         actions, is_solvable = FivePointPolynomials.action_matrices(coefficients)
         eigenvalues = np.linalg.eigvals(actions)
-        magnitudes = np.maximum(1.0, np.abs(eigenvalues.real))
-        is_usable = is_solvable[:, np.newaxis] & np.isfinite(eigenvalues.real)
-        real_samples, real_roots = np.nonzero(
-            np.equal(eigenvalues.imag, 0.0) & is_usable
+        sample_indices, shifts = self._starts(
+            eigenvalues.real, eigenvalues.imag, is_solvable
         )
-        # A nearly real complex pair may be two close real roots that the eigenvalue
-        # computation merged; one start on either side of its real part lets the
-        # polishing find both.
-        pair_samples, pair_roots = np.nonzero(
-            np.greater(eigenvalues.imag, 0.0)
-            & np.less_equal(eigenvalues.imag, _IMAGINARY_TOLERANCE * magnitudes)
-            & is_usable
-        )
-        pair_values = eigenvalues[pair_samples, pair_roots]
-        sample_indices = np.concatenate([real_samples, pair_samples, pair_samples])
-        shifts = np.concatenate(
-            [
-                eigenvalues.real[real_samples, real_roots]
-                + _SHIFT * magnitudes[real_samples, real_roots],
-                pair_values.real + pair_values.imag,
-                pair_values.real - pair_values.imag,
-            ]
-        )
-        shifted = actions[sample_indices] - shifts[:, np.newaxis, np.newaxis] * np.eye(
-            10
-        )
-        vectors, is_regular = LinearAlgebra.regular_solve(
-            shifted, np.broadcast_to(_PROBE[:, np.newaxis], (len(shifts), 10, 1))
-        )
-        points = vectors[:, 6:, 0]
-        lengths = np.linalg.norm(points, axis=-1, keepdims=True)
-        is_regular &= np.isfinite(lengths[:, 0]) & np.greater(lengths[:, 0], 0.0)
-        points = np.where(is_regular[:, np.newaxis], points, 1.0) / np.where(
-            is_regular[:, np.newaxis], lengths, 2.0
-        )
+        points, is_regular = self._eigenvectors(actions[sample_indices], shifts)
         tables = FivePointPolynomials.derivative_tables(coefficients)[sample_indices]
         points, residuals = FivePointPolynomials.polished(
             tables, points, self.polishing_iterations
@@ -149,3 +124,72 @@ class FivePointRelativePoseSolver(RelativePoseSolver):
         return self.poses_in_front(
             matrices.reshape(-1, 3, 3), samples, sample_indices[is_kept]
         )
+
+    @staticmethod
+    def _starts(
+        real_parts: Float64Array, imaginary_parts: Float64Array, is_solvable: BoolArray
+    ) -> tuple[IntegerArray, Float64Array]:
+        # The sample and the real shift of each start of the polishing. Every
+        # eigenvalue within a relative distance of the real axis starts one, whether
+        # the eigenvalue solver returned it as real or not, so no exact test on its
+        # output decides; a nearly real complex pair may be two close real roots
+        # that the eigenvalue computation merged, and one start on either side of
+        # its real part lets the polishing find both.
+        signs = imaginary_parts
+        imaginary_parts = np.abs(imaginary_parts)
+        magnitudes = np.maximum(1.0, np.abs(real_parts))
+        is_near = np.less_equal(imaginary_parts, _IMAGINARY_TOLERANCE * magnitudes)
+        is_near &= is_solvable[:, np.newaxis] & np.isfinite(real_parts)
+        # One start per eigenvalue counted as real, two per pair: a pair is kept by
+        # its member with the positive imaginary part.
+        is_real = is_near & np.less_equal(imaginary_parts, _REAL_TOLERANCE * magnitudes)
+        is_pair = is_near & ~is_real & np.greater(signs, 0.0)
+        real_samples, real_roots = np.nonzero(is_real)
+        pair_samples, pair_roots = np.nonzero(is_pair)
+        pair_centers = real_parts[pair_samples, pair_roots]
+        pair_offsets = imaginary_parts[pair_samples, pair_roots]
+        sample_indices = np.concatenate([real_samples, pair_samples, pair_samples])
+        shifts = np.concatenate(
+            [
+                real_parts[real_samples, real_roots],
+                pair_centers + pair_offsets,
+                pair_centers - pair_offsets,
+            ]
+        )
+        return (sample_indices, shifts)
+
+    @staticmethod
+    def _eigenvectors(
+        actions: Float64Array, shifts: Float64Array
+    ) -> tuple[Float64Array, BoolArray]:
+        # Unit points (K, 4) from one step of inverse iteration on each action
+        # matrix (K, 10, 10) near its shift, and whether each was found. A shift
+        # within rounding of an eigenvalue may make the shifted matrix exactly
+        # singular in floating point, depending on the platform's LAPACK; such
+        # candidates are retried with shifts farther away, which costs only
+        # polishing steps.
+        count = len(shifts)
+        points = np.full((count, 4), 0.5)
+        is_found = np.zeros(count, dtype=np.bool_)
+        scales = np.maximum(1.0, np.abs(shifts))
+        identity = np.eye(10)
+        for offset in _SHIFTS:
+            pending = np.flatnonzero(~is_found)
+            if len(pending) == 0:
+                break
+            shifted = actions[pending] - (
+                (shifts[pending] + offset * scales[pending])[:, np.newaxis, np.newaxis]
+                * identity
+            )
+            vectors, is_regular = LinearAlgebra.regular_solve(
+                shifted, np.broadcast_to(_PROBE[:, np.newaxis], (len(pending), 10, 1))
+            )
+            candidates = vectors[:, 6:, 0]
+            lengths = np.linalg.norm(candidates, axis=-1)
+            is_regular &= np.isfinite(lengths) & np.greater(lengths, 0.0)
+            with np.errstate(divide="ignore", invalid="ignore"):
+                units = candidates / lengths[:, np.newaxis]
+            found = pending[is_regular]
+            points[found] = units[is_regular]
+            is_found[found] = True
+        return (points, is_found)
