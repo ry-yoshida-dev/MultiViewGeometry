@@ -69,7 +69,10 @@ class HomographyTransfer:
                         a * second * second
                     )
                     squared /= a * d - b * b
-                return np.where(np.isfinite(squared), np.sqrt(squared), np.inf)
+                # The quadratic form is non-negative; rounding may leave it just below zero.
+                return np.where(
+                    np.isfinite(squared), np.sqrt(np.maximum(squared, 0.0)), np.inf
+                )
 
     def residuals(
         self, matrices: Float64Array, distance: HomographyDistance
