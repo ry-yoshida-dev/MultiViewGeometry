@@ -5,14 +5,35 @@ import scipy.sparse as sparse
 import scipy.sparse.linalg as sparse_linalg
 from array_type import Float64Array
 from scipy.linalg.lapack import dpotrf, dpotrs
+from scipy.sparse import csgraph
 
-DENSE_SIZE_LIMIT = 2000
+ALWAYS_DENSE_SIZE = 1000
 """
-Largest system the direct solver factorizes as a dense matrix.
+Largest system the direct solver always factorizes as a dense matrix.
 
-At this size a dense Cholesky factorization takes about 20 ms, which sparse LU
-beats only on graphs with local connectivity; on well-connected graphs sparse
-factors fill in and become several times slower.
+A dense Cholesky factorization of this size takes a few milliseconds, too little
+for the choice of a sparse factorization to pay off.
+"""
+
+DENSE_SIZE_LIMIT = 12000
+"""
+Largest system the direct solver may factorize as a dense matrix.
+
+Its dense matrix takes 1.2 GB and its factorization about 3 s; beyond it the
+sparse factorization is used whatever its fill-in, or the conjugate gradient
+solver should be chosen.
+"""
+
+DENSE_ENVELOPE_FRACTION = 0.05
+"""
+Envelope fraction above which the direct solver prefers the dense factorization.
+
+The envelope of the matrix in reverse Cuthill-McKee order, as a fraction of its
+lower triangle, bounds the fill-in of its Cholesky factor. Measured on Laplacians
+of 3x3 blocks with 6000 to 12000 unknowns: graphs where cameras see neighbors
+only have fractions below 0.01, and sparse LU solves them in milliseconds; random
+graphs of degree 12 have fractions near 0.25, and sparse LU takes 1 to 8 times as
+long as the dense Cholesky factorization.
 """
 
 CONJUGATE_GRADIENT_TOLERANCE = 1e-10
@@ -30,12 +51,12 @@ class LinearSolver(Enum):
     Attributes
     ----------
     DIRECT : LinearSolver
-        A Cholesky factorization of the dense matrix up to ``DENSE_SIZE_LIMIT``
-        unknowns, and sparse LU with a minimum degree ordering beyond. Exact to
-        rounding. Sparse factors stay sparse on view graphs with local
-        connectivity, such as sequences, but fill in on graphs where every camera
-        sees cameras all over the scene, which then cost time and memory close to
-        the dense matrix. The default.
+        Sparse LU with a minimum degree ordering when the factors stay sparse, as
+        on view graphs with local connectivity such as sequences, and a dense
+        Cholesky factorization when they would fill in, as on graphs where every
+        camera sees cameras all over the scene, up to ``DENSE_SIZE_LIMIT``
+        unknowns. The fill-in is predicted by the envelope of the matrix in
+        reverse Cuthill-McKee order. Exact to rounding. The default.
     CONJUGATE_GRADIENT : LinearSolver
         Conjugate gradients with a Jacobi preconditioner, to a relative residual
         of ``CONJUGATE_GRADIENT_TOLERANCE``. Memory linear in the nonzeros, and
@@ -87,7 +108,10 @@ class LinearSolver(Enum):
             return np.zeros_like(right_hand_sides)
         match self:
             case LinearSolver.DIRECT:
-                if size <= DENSE_SIZE_LIMIT:
+                if size <= ALWAYS_DENSE_SIZE or (
+                    size <= DENSE_SIZE_LIMIT
+                    and LinearSolver.envelope_fraction(matrix) > DENSE_ENVELOPE_FRACTION
+                ):
                     return LinearSolver._dense_solve(matrix.toarray(), right_hand_sides)
                 factor = sparse_linalg.splu(
                     sparse.csc_array(matrix), permc_spec="MMD_AT_PLUS_A"
@@ -109,6 +133,33 @@ class LinearSolver(Enum):
                     )
                     solutions[:, column] = solution
                 return solutions
+
+    @staticmethod
+    def envelope_fraction(matrix: sparse.csr_array) -> float:
+        """
+        Envelope of a symmetric matrix in reverse Cuthill-McKee order.
+
+        Parameters
+        ----------
+        matrix : scipy.sparse.csr_array
+            Symmetric matrix with shape (M, M) and a nonzero diagonal.
+
+        Returns
+        -------
+        float
+            Entries between the first nonzero of each row and the diagonal,
+            summed over the rows, over ``M (M - 1) / 2``; 0 for ``M < 2``.
+        """
+        size = matrix.shape[0]
+        if size < 2:
+            return 0.0
+        order = csgraph.reverse_cuthill_mckee(matrix, symmetric_mode=True)
+        position = np.empty(size, dtype=np.int64)
+        position[order] = np.arange(size)
+        rows = np.repeat(np.arange(size), np.diff(matrix.indptr))
+        first = np.arange(size)
+        np.minimum.at(first, position[rows], position[matrix.indices])
+        return float(np.sum(np.arange(size) - first)) / (size * (size - 1) / 2)
 
     @staticmethod
     def _dense_solve(
