@@ -19,6 +19,7 @@ from .relative_pose import (
 from .triangulation import (
     RayTriangulator,
     TriangulatedPoints,
+    TriangulationAngles,
     TriangulationMethod,
     TriangulationResidualCalculator,
     TriangulationSolver,
@@ -43,6 +44,7 @@ __all__ = [
     "RelativePoseSolver",
     "ReprojectionAngleResidualCalculator",
     "TriangulatedPoints",
+    "TriangulationAngles",
     "TriangulationMethod",
     "TriangulationResidualCalculator",
     "TriangulationSolver",

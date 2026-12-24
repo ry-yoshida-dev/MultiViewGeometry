@@ -1,3 +1,4 @@
+from .angles import TriangulationAngles
 from .method import TriangulationMethod
 from .ray_groups import RayGroups
 from .ray_pair_intersection import RayPairIntersection
@@ -11,6 +12,7 @@ __all__ = [
     "RayPairIntersection",
     "RayTriangulator",
     "TriangulatedPoints",
+    "TriangulationAngles",
     "TriangulationMethod",
     "TriangulationResidualCalculator",
     "TriangulationSolver",

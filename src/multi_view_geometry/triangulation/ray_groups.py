@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from typing import cast
 
 import numpy as np
+import numpy.typing as npt
 from array_type import Float64Array, IntegerArray
 
 from ..linear_algebra import LinearAlgebra
@@ -44,6 +45,45 @@ class RayGroups:
         counts = np.bincount(indices, minlength=count)
         starts = np.cumsum(counts) - counts
         return cls(order=order, starts=starts, counts=counts)
+
+    @classmethod
+    def from_point_indices(
+        cls, point_indices: npt.ArrayLike, ray_count: int, point_count: int | None
+    ) -> RayGroups:
+        """
+        Group rays by the point each observes, validating the indices.
+
+        Parameters
+        ----------
+        point_indices : array_like
+            Point of each ray, with shape (O,).
+        ray_count : int
+            Number of rays O.
+        point_count : int or None
+            Number of points M, or None for the largest index plus one.
+
+        Raises
+        ------
+        ValueError
+            If the indices do not have shape (O,), are not non-negative integers,
+            or reach the point count.
+        """
+        indices = np.asarray(point_indices)
+        if indices.shape != (ray_count,):
+            raise ValueError(
+                f"Invalid point indices: must have shape ({ray_count},), got shape {indices.shape}."
+            )
+        if indices.size > 0 and not np.issubdtype(indices.dtype, np.integer):
+            raise ValueError("Invalid point indices: must be integers.")
+        indices = indices.astype(np.int64)
+        count = (
+            point_count
+            if point_count is not None
+            else (int(np.max(indices)) + 1 if indices.size > 0 else 0)
+        )
+        if np.any(np.less(indices, 0)) or np.any(np.greater_equal(indices, count)):
+            raise ValueError(f"Invalid point indices: must lie in [0, {count}).")
+        return cls.of(indices, count)
 
     @classmethod
     def single(cls, ray_count: int) -> RayGroups:

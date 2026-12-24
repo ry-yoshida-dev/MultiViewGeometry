@@ -98,21 +98,8 @@ class RayTriangulator:
             or reach the point count, or if the weights do not have shape (O,) or
             are not positive and finite.
         """
-        indices = np.asarray(point_indices)
-        if indices.shape != (rays.count,):
-            raise ValueError(
-                f"Invalid point indices: must have shape ({rays.count},), got shape {indices.shape}."
-            )
-        if indices.size > 0 and not np.issubdtype(indices.dtype, np.integer):
-            raise ValueError("Invalid point indices: must be integers.")
-        indices = indices.astype(np.int64)
-        count = (
-            point_count
-            if point_count is not None
-            else (int(np.max(indices)) + 1 if indices.size > 0 else 0)
-        )
-        if np.any(np.less(indices, 0)) or np.any(np.greater_equal(indices, count)):
-            raise ValueError(f"Invalid point indices: must lie in [0, {count}).")
+        groups = RayGroups.from_point_indices(point_indices, rays.count, point_count)
+        indices = groups.group_indices
         ray_weights = np.ones(rays.count)
         if weights is not None:
             ray_weights = np.asarray(weights, dtype=np.float64)
@@ -122,13 +109,12 @@ class RayTriangulator:
                 )
             if not (np.all(np.isfinite(ray_weights)) and np.all(ray_weights > 0.0)):
                 raise ValueError("Invalid weights: must be positive and finite.")
-        groups = RayGroups.of(indices, count)
         points, is_determined = self.intersect(
             rays.centers, rays.directions, ray_weights, groups
         )
         offsets = points[indices] - rays.centers
         depths = LinearAlgebra.dot(offsets, rays.directions)
-        is_behind = np.zeros(count, dtype=np.bool_)
+        is_behind = np.zeros(groups.count, dtype=np.bool_)
         is_behind[indices[np.less_equal(depths, 0.0)]] = True
         with np.errstate(divide="ignore", invalid="ignore"):
             units = offsets / LinearAlgebra.norms(offsets)[:, np.newaxis]

@@ -7,6 +7,7 @@ from sample_consensus import MsacEvaluatorConfig, SACRunner
 
 from multi_view_geometry import (
     RayTriangulator,
+    TriangulationAngles,
     TriangulationMethod,
     TriangulationResidualCalculator,
     TriangulationSolver,
@@ -256,6 +257,37 @@ def test_ray_groups_sum_and_find_the_widest_pair() -> None:
         cosines = np.clip(members @ members.T, -1.0, 1.0)
         widest = np.arccos(np.min(cosines.reshape(1, -1), axis=1, keepdims=True))
         np.testing.assert_allclose(angles[group : group + 1], widest[:, 0], atol=1e-7)
+
+
+def test_triangulation_angles_of_known_points_match_the_triangulator() -> None:
+    generator = np.random.default_rng(11)
+    points = generator.uniform([-5.0, -5.0, 10.0], [5.0, 5.0, 30.0], (40, 3))
+    sizes = generator.integers(1, 6, 40)
+    indices = np.repeat(np.arange(40), sizes)
+    centers = generator.normal(scale=2.0, size=(len(indices), 3))
+    offsets = points[indices] - centers
+    triangulated = RayTriangulator().triangulate(ViewRays(centers, offsets), indices)
+    angles = TriangulationAngles.largest(3.0 * offsets, indices)
+    np.testing.assert_allclose(angles, triangulated.triangulation_angles, atol=1e-12)
+    is_single = np.equal(sizes, 1)
+    np.testing.assert_array_equal(np.equal(angles, 0.0), is_single)
+    padded = TriangulationAngles.largest(offsets, indices, point_count=45)
+    np.testing.assert_array_equal(padded[40:], 0.0)
+    np.testing.assert_allclose(padded[:40], angles)
+
+
+def test_triangulation_angles_validate_their_input() -> None:
+    directions = np.array([[0.0, 0.0, 1.0], [0.1, 0.0, 1.0]])
+    with pytest.raises(ValueError, match="directions"):
+        _ = TriangulationAngles.largest(np.zeros((2, 3)), [0, 0])
+    with pytest.raises(ValueError, match="shape"):
+        _ = TriangulationAngles.largest(directions, [0])
+    with pytest.raises(ValueError, match="integers"):
+        _ = TriangulationAngles.largest(directions, [0.0, 0.0])
+    with pytest.raises(ValueError, match="lie in"):
+        _ = TriangulationAngles.largest(directions, [0, 1], point_count=1)
+    angle = TriangulationAngles.largest(directions, [0, 0])
+    np.testing.assert_allclose(angle, [np.arctan(0.1)])
 
 
 @pytest.mark.parametrize("method", list(TriangulationMethod))
