@@ -81,7 +81,10 @@ class TriangulationSolver(Solver[ViewRays, Float64Array]):
 
     @override
     def solve_weighted(
-        self, rows: Float64Array, weights: Float64Array
+        self,
+        rows: Float64Array,
+        weights: Float64Array,
+        initial: Float64Array | None = None,
     ) -> Float64Array | None:
         """
         Fit one point to weighted rays.
@@ -99,7 +102,7 @@ class TriangulationSolver(Solver[ViewRays, Float64Array]):
         if LinearAlgebra.condition_numbers(normal) < 1e12:
             target = np.sum(weighted @ rows[:, :3, None], axis=0)
             candidates = np.linalg.solve(normal, target).reshape(1, 3)
-        return self.refinement.solve(self, rows, weights, candidates)
+        return self.refinement.solve(self, rows, weights, initial, candidates)
 
     @override
     def to_model(self, parameters: Float64Array) -> Float64Array:

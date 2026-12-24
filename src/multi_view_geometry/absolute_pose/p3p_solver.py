@@ -115,7 +115,10 @@ class P3PSolver(Solver[PointRays, Pose]):
 
     @override
     def solve_weighted(
-        self, rows: Float64Array, weights: Float64Array
+        self,
+        rows: Float64Array,
+        weights: Float64Array,
+        initial: Float64Array | None = None,
     ) -> Float64Array | None:
         """
         Fit one pose to weighted rows.
@@ -126,7 +129,7 @@ class P3PSolver(Solver[PointRays, Pose]):
             Parameters with shape (12,), or None when the weighted rows do not
             determine a pose.
         """
-        return self.refinement.solve(self, rows, weights)
+        return self.refinement.solve(self, rows, weights, initial)
 
     @override
     def to_model(self, parameters: Float64Array) -> Pose:

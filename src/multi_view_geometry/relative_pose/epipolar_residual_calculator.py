@@ -22,6 +22,12 @@ class EpipolarResidualCalculator(ResidualCalculator):
     constraint. Divide a pixel threshold by the focal length to compare.
     """
 
+    @property
+    @override
+    def degrees_of_freedom(self) -> int:
+        """Return 1: the distance to the epipolar constraint, a single scalar equation."""
+        return 1
+
     @override
     def calculate(self, parameters: Float64Array, rows: Float64Array) -> Float64Array:
         """

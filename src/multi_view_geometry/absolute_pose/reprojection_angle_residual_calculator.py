@@ -19,6 +19,12 @@ class ReprojectionAngleResidualCalculator(ResidualCalculator):
     the focal length to compare.
     """
 
+    @property
+    @override
+    def degrees_of_freedom(self) -> int:
+        """Return 2: the angle between two rays spans the tangent plane of the sphere."""
+        return 2
+
     @override
     def calculate(self, parameters: Float64Array, rows: Float64Array) -> Float64Array:
         """

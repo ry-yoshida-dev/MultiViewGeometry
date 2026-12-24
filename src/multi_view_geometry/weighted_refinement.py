@@ -68,6 +68,7 @@ class WeightedRefinement:
         model: RefinableModel,
         rows: Float64Array,
         weights: npt.ArrayLike,
+        initial: Float64Array | None = None,
         candidates: Float64Array | None = None,
     ) -> Float64Array | None:
         """
@@ -81,6 +82,9 @@ class WeightedRefinement:
             Data rows with shape (N, D).
         weights : array_like
             Non-negative weight of each row, with shape (N,).
+        initial : Float64Array, optional
+            Current estimate with shape (P,), such as the best model of sample
+            consensus, to start from.
         candidates : Float64Array, optional
             Extra starting models with shape (K, P).
 
@@ -109,6 +113,8 @@ class WeightedRefinement:
         used_weights = values[is_used]
         samples = self._spread_samples(used_rows, used_weights, model.sample_size)
         starts = [model.solve_minimal(used_rows[samples])]
+        if initial is not None:
+            starts.append(initial[np.newaxis])
         if candidates is not None:
             starts.append(candidates)
         parameters = np.concatenate(starts)

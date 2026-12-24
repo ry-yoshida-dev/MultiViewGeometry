@@ -57,7 +57,10 @@ class RelativePoseSolver(Solver[RayPairs, Pose], ABC):
 
     @override
     def solve_weighted(
-        self, rows: Float64Array, weights: Float64Array
+        self,
+        rows: Float64Array,
+        weights: Float64Array,
+        initial: Float64Array | None = None,
     ) -> Float64Array | None:
         """
         Fit one pose to weighted rows.
@@ -74,7 +77,7 @@ class RelativePoseSolver(Solver[RayPairs, Pose], ABC):
             candidates = self.linear_poses(
                 rows[np.newaxis, is_used], weights[np.newaxis, is_used]
             )
-        return self.refinement.solve(self, rows, weights, candidates)
+        return self.refinement.solve(self, rows, weights, initial, candidates)
 
     @override
     def to_model(self, parameters: Float64Array) -> Pose:
