@@ -12,15 +12,31 @@ class RayAngles:
     @staticmethod
     def between(observed: Float64Array, expected: Float64Array) -> Float64Array:
         """
-        Return the angles in radians between vectors broadcast over (..., 3).
+        Return the angles in radians between unit observed rays and expected vectors.
 
-        The angle reaches pi for opposite vectors, so a point behind a camera gets
-        a large residual. A zero expected vector gives ``inf``.
+        The angle follows from the chord between the two unit vectors as
+        ``2 asin(|unit(expected) - observed| / 2)``, which is exact down to the
+        smallest angles and cheaper than ``atan2`` of a cross product. It reaches pi
+        for opposite vectors, so a point behind a camera gets a large residual. A zero
+        expected vector gives ``inf``.
+
+        Parameters
+        ----------
+        observed : Float64Array
+            Unit vectors broadcast against ``expected`` over (..., 3).
+        expected : Float64Array
+            Vectors of any length with shape (..., 3).
+
+        Returns
+        -------
+        Float64Array
+            Angles with the broadcast shape (...,).
         """
-        sines = np.linalg.norm(LinearAlgebra.cross(observed, expected), axis=-1)
-        cosines = np.sum(observed * expected, axis=-1)
-        angles = np.arctan2(sines, cosines)
-        is_defined = np.greater(np.linalg.norm(expected, axis=-1), 0.0)
+        lengths = LinearAlgebra.norms(expected)
+        is_defined = np.greater(lengths, 0.0)
+        with np.errstate(divide="ignore", invalid="ignore"):
+            chords = LinearAlgebra.norms(expected / lengths[..., np.newaxis] - observed)
+        angles = 2.0 * np.arcsin(np.minimum(0.5 * chords, 1.0))
         return np.where(is_defined, angles, np.inf)
 
     @staticmethod
@@ -30,6 +46,6 @@ class RayAngles:
 
         Their norm is ``2 sin(angle / 2)`` for unit observed rays.
         """
-        lengths = np.linalg.norm(expected, axis=-1, keepdims=True)
+        lengths = LinearAlgebra.norms(expected)[..., np.newaxis]
         with np.errstate(divide="ignore", invalid="ignore"):
             return expected / lengths - observed

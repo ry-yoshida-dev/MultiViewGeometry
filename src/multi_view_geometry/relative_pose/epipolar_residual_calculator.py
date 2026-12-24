@@ -7,20 +7,26 @@ import numpy as np
 from array_type import Float64Array
 from sample_consensus import ResidualCalculator
 
-from ..pose_parameters import PoseParameters
-from .essential_matrices import EssentialMatrices
+from .epipolar_distance import EpipolarDistance
+from .epipolar_terms import EpipolarTerms
 
 
 @dataclass(frozen=True)
 class EpipolarResidualCalculator(ResidualCalculator):
     """
-    Sampson distance of ray pairs to the epipolar constraint, on the unit sphere.
+    Distance of ray pairs to the epipolar constraint, on the unit sphere.
 
-    The epipolar error ``second @ E @ first`` is divided by its gradient with
-    respect to both rays within their tangent planes, so the residual approximates
-    the smallest total rotation of the two rays, in radians, that satisfies the
-    constraint. Divide a pixel threshold by the focal length to compare.
+    The residual is the rotation of the two rays, in radians, that brings them onto
+    a common epipolar plane: exactly, or to first order by the Sampson distance.
+    Divide a pixel threshold by the focal length to compare.
+
+    Parameters
+    ----------
+    distance : EpipolarDistance, default EpipolarDistance.ANGULAR
+        The epipolar distance to report.
     """
+
+    distance: EpipolarDistance = EpipolarDistance.ANGULAR
 
     @property
     @override
@@ -35,32 +41,11 @@ class EpipolarResidualCalculator(ResidualCalculator):
         """
         return np.abs(self.signed(parameters, rows))
 
-    @staticmethod
-    def signed(parameters: Float64Array, rows: Float64Array) -> Float64Array:
+    def signed(self, parameters: Float64Array, rows: Float64Array) -> Float64Array:
         """
         Return the signed distances with shape (K, N), for least squares.
 
-        Correspondences whose distance is undefined get ``inf``.
+        Correspondences whose distance is undefined, with both rays along the
+        translation, get zero if they satisfy the constraint and ``inf`` otherwise.
         """
-        matrices = EssentialMatrices.from_poses(
-            PoseParameters.rotations(parameters),
-            PoseParameters.translations(parameters),
-        )
-        first = rows[:, :3]
-        second = rows[:, 3:]
-        mapped_first = first @ np.swapaxes(matrices, -1, -2)
-        mapped_second = second @ matrices
-        errors = np.sum(second * mapped_first, axis=-1)
-        first_gradients = mapped_second - (
-            np.sum(first * mapped_second, axis=-1, keepdims=True) * first
-        )
-        second_gradients = mapped_first - (
-            np.sum(second * mapped_first, axis=-1, keepdims=True) * second
-        )
-        norms = np.sqrt(
-            np.sum(first_gradients**2, axis=-1) + np.sum(second_gradients**2, axis=-1)
-        )
-        is_defined = np.greater(norms, 0.0)
-        quotients = errors / np.where(is_defined, norms, 1.0)
-        undefined = np.where(np.equal(errors, 0.0), 0.0, np.inf)
-        return np.where(is_defined, quotients, undefined)
+        return EpipolarTerms.of(parameters, rows).distances(self.distance)

@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from itertools import product
 from typing import override
 
 import numpy as np
@@ -9,38 +8,9 @@ from array_type import Float64Array
 
 from ...linear_algebra import LinearAlgebra
 from ..essential_matrices import EssentialMatrices
+from ..five_point_polynomials import FivePointPolynomials
 from ..solver import RelativePoseSolver
 
-
-def _monomials() -> list[tuple[int, int, int]]:
-    # Cubic monomials first, then the ten that span the quotient ring:
-    # x^2, xy, xz, y^2, yz, z^2, x, y, z, 1.
-    cubic = [(3, 0, 0), (2, 1, 0), (2, 0, 1), (1, 2, 0), (1, 1, 1)]
-    cubic += [(1, 0, 2), (0, 3, 0), (0, 2, 1), (0, 1, 2), (0, 0, 3)]
-    quadratic = [(2, 0, 0), (1, 1, 0), (1, 0, 1), (0, 2, 0), (0, 1, 1), (0, 0, 2)]
-    return cubic + quadratic + [(1, 0, 0), (0, 1, 0), (0, 0, 1), (0, 0, 0)]
-
-
-_MONOMIALS = _monomials()
-_INDEX = {exponents: index for index, exponents in enumerate(_MONOMIALS)}
-
-
-def _product_table() -> Float64Array:
-    table = np.zeros((20, 20, 20))
-    for (i, left), (j, right) in product(enumerate(_MONOMIALS), repeat=2):
-        exponents = (left[0] + right[0], left[1] + right[1], left[2] + right[2])
-        if exponents in _INDEX:
-            table[i, j, _INDEX[exponents]] = 1.0
-    return table.reshape(400, 20)
-
-
-_PRODUCTS = _product_table()
-# Multiplying the quotient basis by x: the first six products are cubic and are
-# reduced by the elimination; the last four stay in the basis.
-_CUBIC_PRODUCTS = [0, 1, 2, 3, 4, 5]
-_BASIS_PRODUCTS = [(6, 0), (7, 1), (8, 2), (9, 6)]
-_LINEAR_MONOMIALS = [_INDEX[(1, 0, 0)], _INDEX[(0, 1, 0)], _INDEX[(0, 0, 1)], 19]
-_CONDITION_LIMIT = 1e12
 _BASIS_MIXING, _ = np.linalg.qr(
     np.array(
         [
@@ -51,7 +21,15 @@ _BASIS_MIXING, _ = np.linalg.qr(
         ]
     )
 )
-_IMAGINARY_TOLERANCE = 1e-8
+# Right-hand side of the inverse iteration that recovers eigenvectors.
+_PROBE = np.array([0.31, -0.72, 0.18, 0.55, -0.27, 0.64, -0.43, 0.12, 0.83, -0.36])
+# Complex eigenvalues within this relative distance of the real axis are polished
+# too; the constraints decide afterwards which of them are solutions.
+_IMAGINARY_TOLERANCE = 1e-2
+_SHIFT = 1e-13
+_RESIDUAL_TOLERANCE = 1e-9
+_PENDING_TOLERANCE = 1e-4
+_PENDING_ITERATIONS = 6
 
 
 @dataclass(frozen=True)
@@ -60,10 +38,37 @@ class FivePointRelativePoseSolver(RelativePoseSolver):
     Minimal relative pose from five ray pairs (Stewenius, Engels and Nistér, 2006).
 
     The essential matrix lies in the four-dimensional null space of the five
-    epipolar constraints. Its cubic constraints are solved through the eigenvectors
-    of a 10 x 10 action matrix, giving up to ten essential matrices per sample. It
-    works for planar scenes, where the eight-point method degenerates.
+    epipolar constraints, taken from a QR decomposition. Its ten cubic constraints
+    are reduced to a 10 x 10 action matrix whose real eigenvalues give up to ten
+    essential matrices per sample. Only the eigenvalues are computed for all ten;
+    the eigenvector of each candidate real eigenvalue follows from one step of
+    inverse iteration, and is polished by Gauss-Newton on the homogeneous
+    constraints before the constraints themselves decide whether it is a real
+    solution, so nearly double roots are neither lost nor kept inaccurate. Each
+    matrix is split without a decomposition, and one correspondence chooses the
+    pose before all five are checked. It works for planar scenes, where the
+    eight-point method degenerates.
+
+    Parameters
+    ----------
+    polishing_iterations : int, default 2
+        Gauss-Newton steps on each solution of the constraints.
+
+    Raises
+    ------
+    ValueError
+        If the number of polishing iterations is negative.
     """
+
+    polishing_iterations: int = 2
+
+    def __post_init__(self) -> None:
+        """Validate the settings."""
+        if self.polishing_iterations < 0:
+            raise ValueError(
+                "Invalid polishing iterations: must not be negative, got "
+                + f"{self.polishing_iterations}."
+            )
 
     @property
     @override
@@ -79,60 +84,68 @@ class FivePointRelativePoseSolver(RelativePoseSolver):
         constraints = EssentialMatrices.constraint_rows(
             samples[..., :3], samples[..., 3:]
         )
-        _, _, right = LinearAlgebra.svd(constraints, is_full=True)
-        # The decomposition may return a null-space basis aligned with the scene,
-        # such as one orthogonal to the pure-translation solution, which would put
-        # that solution at infinity; a fixed generic rotation of the basis avoids it.
-        bases = (_BASIS_MIXING @ right[:, 5:]).reshape(-1, 4, 3, 3)
-        coefficients = self._constraint_coefficients(bases)
-        cubic = coefficients[..., :10]
-        is_solvable = np.less(LinearAlgebra.condition_numbers(cubic), _CONDITION_LIMIT)
-        identity = np.broadcast_to(np.eye(10), cubic.shape)
-        safe = np.where(is_solvable[:, np.newaxis, np.newaxis], cubic, identity)
-        reductions = np.linalg.solve(safe, coefficients[..., 10:])
-        action = np.zeros_like(reductions)
-        action[:, :6] = -reductions[:, _CUBIC_PRODUCTS]
-        for row, column in _BASIS_PRODUCTS:
-            action[:, row, column] = 1.0
-        eigenvalues, eigenvectors = np.linalg.eig(action)
-        is_real = np.less_equal(
-            np.abs(eigenvalues.imag),
-            _IMAGINARY_TOLERANCE * np.maximum(1.0, np.abs(eigenvalues.real)),
+        orthogonal, _ = np.linalg.qr(np.swapaxes(constraints, -1, -2), mode="complete")
+        # The null-space basis may be aligned with the scene, such as one orthogonal
+        # to the pure-translation solution, which would put that solution at w = 0;
+        # a fixed generic rotation of the basis keeps the eigenvalues finite.
+        bases = np.swapaxes(orthogonal[..., 5:] @ _BASIS_MIXING.T, -1, -2)
+        coefficients = FivePointPolynomials.coefficients(bases.reshape(-1, 4, 3, 3))
+        actions, is_solvable = FivePointPolynomials.action_matrices(coefficients)
+        eigenvalues = np.linalg.eigvals(actions)
+        magnitudes = np.maximum(1.0, np.abs(eigenvalues.real))
+        is_usable = is_solvable[:, np.newaxis] & np.isfinite(eigenvalues.real)
+        real_samples, real_roots = np.nonzero(
+            np.equal(eigenvalues.imag, 0.0) & is_usable
         )
-        with np.errstate(divide="ignore", invalid="ignore"):
-            unknowns = eigenvectors[:, 6:9, :] / eigenvectors[:, 9:10, :]
-        weights = np.concatenate(
-            [unknowns.real, np.ones((len(samples), 1, 10))], axis=1
+        # A nearly real complex pair may be two close real roots that the eigenvalue
+        # computation merged; one start on either side of its real part lets the
+        # polishing find both.
+        pair_samples, pair_roots = np.nonzero(
+            np.greater(eigenvalues.imag, 0.0)
+            & np.less_equal(eigenvalues.imag, _IMAGINARY_TOLERANCE * magnitudes)
+            & is_usable
         )
-        matrices = np.swapaxes(weights, 1, 2) @ bases.reshape(-1, 4, 9)
-        is_kept = is_real & is_solvable[:, np.newaxis]
-        is_kept &= np.all(np.isfinite(matrices), axis=-1)
-        sample_indices = np.nonzero(is_kept)[0]
+        pair_values = eigenvalues[pair_samples, pair_roots]
+        sample_indices = np.concatenate([real_samples, pair_samples, pair_samples])
+        shifts = np.concatenate(
+            [
+                eigenvalues.real[real_samples, real_roots]
+                + _SHIFT * magnitudes[real_samples, real_roots],
+                pair_values.real + pair_values.imag,
+                pair_values.real - pair_values.imag,
+            ]
+        )
+        shifted = actions[sample_indices] - shifts[:, np.newaxis, np.newaxis] * np.eye(
+            10
+        )
+        vectors, is_regular = LinearAlgebra.regular_solve(
+            shifted, np.broadcast_to(_PROBE[:, np.newaxis], (len(shifts), 10, 1))
+        )
+        points = vectors[:, 6:, 0]
+        lengths = np.linalg.norm(points, axis=-1, keepdims=True)
+        is_regular &= np.isfinite(lengths[:, 0]) & np.greater(lengths[:, 0], 0.0)
+        points = np.where(is_regular[:, np.newaxis], points, 1.0) / np.where(
+            is_regular[:, np.newaxis], lengths, 2.0
+        )
+        tables = FivePointPolynomials.derivative_tables(coefficients)[sample_indices]
+        points, residuals = FivePointPolynomials.polished(
+            tables, points, self.polishing_iterations
+        )
+        scales = np.max(np.abs(coefficients), axis=(-1, -2))[sample_indices]
+        # Newton's method slows down near a double root; candidates on their way
+        # to one get more steps.
+        is_pending = is_regular & np.greater(residuals, _RESIDUAL_TOLERANCE * scales)
+        is_pending &= np.less_equal(residuals, _PENDING_TOLERANCE * scales)
+        if bool(np.any(is_pending)):
+            points[is_pending], residuals[is_pending] = FivePointPolynomials.polished(
+                tables[is_pending], points[is_pending], _PENDING_ITERATIONS
+            )
+        is_kept = is_regular & np.less_equal(residuals, _RESIDUAL_TOLERANCE * scales)
+        matrices = np.squeeze(
+            points[is_kept, np.newaxis, :]
+            @ bases.reshape(-1, 4, 9)[sample_indices[is_kept]],
+            1,
+        )
         return self.poses_in_front(
-            matrices[is_kept].reshape(-1, 3, 3), samples, sample_indices
+            matrices.reshape(-1, 3, 3), samples, sample_indices[is_kept]
         )
-
-    @staticmethod
-    def _multiply(left: Float64Array, right: Float64Array) -> Float64Array:
-        outer = left[..., :, np.newaxis] * right[..., np.newaxis, :]
-        return outer.reshape(*LinearAlgebra.leading_shape(outer, 2), 400) @ _PRODUCTS
-
-    @staticmethod
-    def _constraint_coefficients(bases: Float64Array) -> Float64Array:
-        # E = x E1 + y E2 + z E3 + E4, entries as polynomials over the monomials.
-        entries = np.zeros((len(bases), 3, 3, 20))
-        entries[..., _LINEAR_MONOMIALS] = np.moveaxis(bases, 1, -1)
-        multiply = FivePointRelativePoseSolver._multiply
-        gram = multiply(
-            entries[:, :, np.newaxis, :, :], entries[:, np.newaxis, :, :, :]
-        ).sum(axis=3)
-        trace = gram[:, 0, 0] + gram[:, 1, 1] + gram[:, 2, 2]
-        cubic = multiply(
-            gram[:, :, :, np.newaxis, :], entries[:, np.newaxis, :, :, :]
-        ).sum(axis=2)
-        trace_terms = multiply(trace[:, np.newaxis, np.newaxis, :], entries)
-        cubic_constraints = (2.0 * cubic - trace_terms).reshape(-1, 9, 20)
-        minors = multiply(entries[:, 1, [1, 2, 0]], entries[:, 2, [2, 0, 1]])
-        minors -= multiply(entries[:, 1, [2, 0, 1]], entries[:, 2, [1, 2, 0]])
-        determinant = multiply(entries[:, 0], minors).sum(axis=1)
-        return np.concatenate([determinant[:, np.newaxis], cubic_constraints], axis=1)

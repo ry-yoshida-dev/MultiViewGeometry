@@ -6,8 +6,6 @@ from typing import override
 import numpy as np
 from array_type import Float64Array
 
-from ...pose_parameters import PoseParameters
-from ..essential_matrices import EssentialMatrices
 from ..solver import RelativePoseSolver
 
 
@@ -16,8 +14,9 @@ class EightPointRelativePoseSolver(RelativePoseSolver):
     """
     Linear relative pose from eight ray pairs (Longuet-Higgins, 1981).
 
-    The null vector of the eight epipolar constraints is projected onto the
-    essential matrices. One solution per sample makes it cheaper per hypothesis
+    The null vector of the eight epipolar constraints, from a QR decomposition, is
+    projected onto the essential matrices and split into poses by one singular
+    value decomposition. One solution per sample makes it cheaper per hypothesis
     than the five-point method, but it degenerates when the points lie on a plane.
     """
 
@@ -34,11 +33,5 @@ class EightPointRelativePoseSolver(RelativePoseSolver):
 
         Samples whose pose would put a ray behind a camera are dropped.
         """
-        poses = self.linear_poses(samples, np.ones(samples.shape[:-1]))
-        is_front = EssentialMatrices.in_front(
-            PoseParameters.rotations(poses),
-            PoseParameters.translations(poses),
-            samples[..., :3],
-            samples[..., 3:],
-        )
-        return poses[np.all(np.equal(is_front, 1.0), axis=-1)]
+        poses, fractions = self._linear_solutions(samples, np.ones(samples.shape[:-1]))
+        return poses[np.equal(fractions, 1.0)]

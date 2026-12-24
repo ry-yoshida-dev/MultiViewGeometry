@@ -1,10 +1,16 @@
-from .absolute_pose import P3PSolver, ReprojectionAngleResidualCalculator
+from .absolute_pose import P3PMethod, P3PSolver, ReprojectionAngleResidualCalculator
 from .point_rays import PointRays
 from .pose import Pose
 from .ray_pairs import RayPairs
-from .refinable_model import RefinableModel
+from .refinement import (
+    DerivativeMethod,
+    Linearization,
+    RefinableModel,
+    WeightedRefinement,
+)
 from .relative_pose import (
     EightPointRelativePoseSolver,
+    EpipolarDistance,
     EpipolarResidualCalculator,
     EssentialMatrices,
     FivePointRelativePoseSolver,
@@ -13,17 +19,21 @@ from .relative_pose import (
 from .triangulation import (
     RayTriangulator,
     TriangulatedPoints,
+    TriangulationMethod,
     TriangulationResidualCalculator,
     TriangulationSolver,
 )
 from .view_rays import ViewRays
-from .weighted_refinement import WeightedRefinement
 
 __all__ = [
+    "DerivativeMethod",
     "EightPointRelativePoseSolver",
+    "EpipolarDistance",
     "EpipolarResidualCalculator",
     "EssentialMatrices",
     "FivePointRelativePoseSolver",
+    "Linearization",
+    "P3PMethod",
     "P3PSolver",
     "PointRays",
     "Pose",
@@ -33,6 +43,7 @@ __all__ = [
     "RelativePoseSolver",
     "ReprojectionAngleResidualCalculator",
     "TriangulatedPoints",
+    "TriangulationMethod",
     "TriangulationResidualCalculator",
     "TriangulationSolver",
     "ViewRays",

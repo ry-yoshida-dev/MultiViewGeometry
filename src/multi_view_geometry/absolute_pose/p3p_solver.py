@@ -1,11 +1,10 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import override
+from typing import cast, override
 
 import numpy as np
 from array_type import BoolArray, Float64Array
-from rotation import RotationVectors
 from sample_consensus import Solver
 
 from ..linear_algebra import LinearAlgebra
@@ -13,33 +12,65 @@ from ..point_rays import PointRays
 from ..pose import Pose
 from ..pose_parameters import PoseParameters
 from ..ray_angles import RayAngles
-from ..weighted_refinement import WeightedRefinement
+from ..refinement import Linearization, WeightedRefinement
+from .law_of_cosines import LawOfCosines
+from .p3p_method import P3PMethod
+from .sample_triangles import SampleTriangles
+from .three_point_alignment import ThreePointAlignment
+from .triangle_depth_solver import TriangleDepthSolver
+from .triangle_depth_solvers import (
+    GrunertTriangleDepthSolver,
+    LambdaTwistTriangleDepthSolver,
+)
 
 _DEGENERACY_TOLERANCE = 1e-10
-_IMAGINARY_TOLERANCE = 1e-8
-_NEWTON_ITERATIONS = 2
+_RESIDUAL_TOLERANCE = 1e-9
 
 
 @dataclass(frozen=True)
 class P3PSolver(Solver[PointRays, Pose]):
     """
-    Absolute pose of a calibrated camera from three rays to known points (Grunert).
+    Absolute pose of a calibrated camera from three rays to known points.
 
-    The depths along the three rays follow from a quartic whose real roots give up
-    to four poses per sample. Models map world points into the camera frame. Pair
-    it with :class:`ReprojectionAngleResidualCalculator`.
+    The depths of the three points along their rays solve three law-of-cosines
+    equations, giving up to four poses per sample. Candidate depths from the chosen
+    method are refined by Newton's method on those equations, written with chords
+    between the rays so that narrow fields of view and distant scenes keep their
+    precision, and kept only if they then satisfy them. The rotation follows from
+    the depths without a singular value decomposition. Models map world points
+    into the camera frame. Pair it with :class:`ReprojectionAngleResidualCalculator`.
 
-    Weighted refinement starts from P3P on well-spread samples and minimizes the
-    angles between the observed rays and the rays toward the points, rotating the
-    camera about its center.
+    Weighted refinement starts from the current estimate and from P3P on
+    well-spread samples, and minimizes the angles between the observed rays and the
+    rays toward the points by Levenberg-Marquardt with analytic derivatives,
+    rotating the camera about its center.
 
     Parameters
     ----------
     refinement : WeightedRefinement, optional
         Settings of the weighted refinement.
+    method : P3PMethod, default P3PMethod.LAMBDA_TWIST
+        How candidate depths are found.
+    depth_iterations : int, default 5
+        Newton steps on the depths of each candidate.
+
+    Raises
+    ------
+    ValueError
+        If the number of depth iterations is negative.
     """
 
     refinement: WeightedRefinement = field(default_factory=WeightedRefinement)
+    method: P3PMethod = P3PMethod.LAMBDA_TWIST
+    depth_iterations: int = 5
+
+    def __post_init__(self) -> None:
+        """Validate the settings."""
+        if self.depth_iterations < 0:
+            raise ValueError(
+                "Invalid depth iterations: must not be negative, got "
+                + f"{self.depth_iterations}."
+            )
 
     @property
     @override
@@ -55,8 +86,21 @@ class P3PSolver(Solver[PointRays, Pose]):
 
     @property
     def degrees_of_freedom(self) -> int:
-        """Return 6: three for the rotation and three for the translation."""
+        """
+        Return 6, the dimension of the model.
+
+        Three for the rotation and three for the translation.
+        """
         return 6
+
+    @property
+    def depth_solver(self) -> TriangleDepthSolver:
+        """Return the implementation of :attr:`method`."""
+        match self.method:
+            case P3PMethod.LAMBDA_TWIST:
+                return LambdaTwistTriangleDepthSolver()
+            case P3PMethod.GRUNERT:
+                return GrunertTriangleDepthSolver()
 
     @override
     def to_rows(self, data: PointRays) -> Float64Array:
@@ -68,11 +112,12 @@ class P3PSolver(Solver[PointRays, Pose]):
         """Reject samples whose points are collinear or whose rays coincide."""
         points = samples[..., 3:]
         edges = points[:, 1:] - points[:, :1]
-        areas = np.linalg.norm(LinearAlgebra.cross(edges[:, 0], edges[:, 1]), axis=-1)
+        normals = LinearAlgebra.cross(edges[:, 0], edges[:, 1])
+        areas = LinearAlgebra.norms(normals)
         scales = np.sum(edges * edges, axis=(-1, -2))
         rays = samples[..., :3]
-        separations = np.linalg.norm(
-            LinearAlgebra.cross(rays, np.roll(rays, 1, axis=1)), axis=-1
+        separations = LinearAlgebra.norms(
+            LinearAlgebra.cross(rays, np.roll(rays, 1, axis=1))
         )
         return np.logical_and(
             np.greater(areas, _DEGENERACY_TOLERANCE * scales),
@@ -82,36 +127,28 @@ class P3PSolver(Solver[PointRays, Pose]):
     @override
     def solve_minimal(self, samples: Float64Array) -> Float64Array:
         """Solve each sample of three rows (B, 3, 6) for its poses (K, 12)."""
-        rays = samples[..., :3]
-        points = samples[..., 3:]
-        cos_alpha = np.sum(rays[:, 1] * rays[:, 2], axis=-1)
-        cos_beta = np.sum(rays[:, 0] * rays[:, 2], axis=-1)
-        cos_gamma = np.sum(rays[:, 0] * rays[:, 1], axis=-1)
-        a2 = np.sum((points[:, 1] - points[:, 2]) ** 2, axis=-1)
-        b2 = np.sum((points[:, 0] - points[:, 2]) ** 2, axis=-1)
-        c2 = np.sum((points[:, 0] - points[:, 1]) ** 2, axis=-1)
-        coefficients = self._quartic(a2, b2, c2, cos_alpha, cos_beta, cos_gamma)
-        roots, is_real = self._real_roots(coefficients)
-        difference = (a2 - c2) / b2
-        with np.errstate(divide="ignore", invalid="ignore"):
-            ratios = (
-                (difference - 1.0)[:, None] * roots**2
-                - 2.0 * (difference * cos_beta)[:, None] * roots
-                + (1.0 + difference)[:, None]
-            ) / (2.0 * (cos_gamma[:, None] - roots * cos_alpha[:, None]))
-            first_depths = np.sqrt(
-                b2[:, None] / (1.0 + roots**2 - 2.0 * roots * cos_beta[:, None])
-            )
-        depths = np.stack(
-            [first_depths, ratios * first_depths, roots * first_depths], axis=-1
+        triangles = SampleTriangles.of(samples)
+        chords = triangles.chords[:, np.newaxis]
+        squared_sides = triangles.squared_sides[:, np.newaxis]
+        depths = LawOfCosines.refined(
+            self.depth_solver.depths(triangles),
+            chords,
+            squared_sides,
+            self.depth_iterations,
         )
-        is_kept = is_real & np.all(np.isfinite(depths), axis=-1)
-        is_kept &= np.all(np.greater(depths, 0.0), axis=-1)
+        residuals = LawOfCosines.residuals(depths, chords, squared_sides)
+        scales = np.max(squared_sides, axis=-1)
+        is_kept = np.all(np.greater(depths, 0.0), axis=-1)
+        is_kept &= np.all(np.isfinite(depths), axis=-1)
+        is_kept &= np.less_equal(
+            np.max(np.abs(residuals), axis=-1), _RESIDUAL_TOLERANCE * scales
+        )
         sample_indices, root_indices = np.nonzero(is_kept)
-        camera_points = (
-            depths[sample_indices, root_indices][..., None] * rays[sample_indices]
+        return ThreePointAlignment.poses(
+            triangles.rays[sample_indices],
+            triangles.points[sample_indices],
+            depths[sample_indices, root_indices],
         )
-        return self._aligned(points[sample_indices], camera_points)
 
     @override
     def solve_weighted(
@@ -122,6 +159,15 @@ class P3PSolver(Solver[PointRays, Pose]):
     ) -> Float64Array | None:
         """
         Fit one pose to weighted rows.
+
+        Parameters
+        ----------
+        rows : Float64Array
+            Rows with shape (N, 6).
+        weights : Float64Array
+            Non-negative weight of each row, with shape (N,).
+        initial : Float64Array, optional
+            Current estimate with shape (12,), the first starting pose.
 
         Returns
         -------
@@ -140,8 +186,28 @@ class P3PSolver(Solver[PointRays, Pose]):
         self, parameters: Float64Array, rows: Float64Array
     ) -> Float64Array:
         """Return the ray differences with shape (K, N, 3)."""
-        expected = PoseParameters.transformed(parameters, rows[:, 3:])
+        expected: Float64Array = PoseParameters.transformed(parameters, rows[:, 3:])
         return RayAngles.differences(rows[:, :3], expected)
+
+    def linearize(self, parameters: Float64Array, rows: Float64Array) -> Linearization:
+        """
+        Return the ray differences (N, 3) of one pose (12,) and their Jacobians.
+
+        The Jacobians (N, 3, 6) are taken in the coordinates of :meth:`retract`. A
+        step moves a camera point ``p`` to ``exp(w) p + s``, and the unit vector
+        ``u = p / |p|`` by ``-[u]x w + (I - u u^T) s / |p|``.
+        """
+        expected = cast(
+            Float64Array,
+            PoseParameters.transformed(parameters[np.newaxis], rows[:, 3:])[0],
+        )
+        lengths = LinearAlgebra.norms(expected)
+        with np.errstate(divide="ignore", invalid="ignore"):
+            units: Float64Array = expected / lengths[:, np.newaxis]
+        jacobians = np.empty((len(rows), 3, 6))
+        jacobians[:, :, :3] = -LinearAlgebra.cross_matrices(units)
+        jacobians[:, :, 3:] = LinearAlgebra.tangent_projectors(units, lengths)
+        return Linearization(residuals=units - rows[:, :3], jacobians=jacobians)
 
     def retract(self, parameters: Float64Array, steps: Float64Array) -> Float64Array:
         """
@@ -149,96 +215,7 @@ class P3PSolver(Solver[PointRays, Pose]):
 
         The translation moves by ``steps[:, 3:]`` in camera coordinates.
         """
-        increments = RotationVectors(value=steps[:, :3]).rotation_matrix
+        increments = PoseParameters.exponentials(steps[:, :3])
         rotations = increments @ PoseParameters.rotations(parameters)
         translations = increments @ PoseParameters.translations(parameters)
         return PoseParameters.pack(rotations, translations + steps[:, 3:])
-
-    @staticmethod
-    def _quartic(
-        a2: Float64Array,
-        b2: Float64Array,
-        c2: Float64Array,
-        cos_alpha: Float64Array,
-        cos_beta: Float64Array,
-        cos_gamma: Float64Array,
-    ) -> Float64Array:
-        difference = (a2 - c2) / b2
-        total = (a2 + c2) / b2
-        a_ratio = a2 / b2
-        c_ratio = c2 / b2
-        b_minus_c = (b2 - c2) / b2
-        b_minus_a = (b2 - a2) / b2
-        alpha2, beta2, gamma2 = cos_alpha**2, cos_beta**2, cos_gamma**2
-        degree4 = (difference - 1.0) ** 2 - 4.0 * c_ratio * alpha2
-        degree3 = 4.0 * (
-            difference * (1.0 - difference) * cos_beta
-            - (1.0 - total) * cos_alpha * cos_gamma
-            + 2.0 * c_ratio * alpha2 * cos_beta
-        )
-        degree2 = 2.0 * (
-            difference**2
-            - 1.0
-            + 2.0 * difference**2 * beta2
-            + 2.0 * b_minus_c * alpha2
-            - 4.0 * total * cos_alpha * cos_beta * cos_gamma
-            + 2.0 * b_minus_a * gamma2
-        )
-        degree1 = 4.0 * (
-            -difference * (1.0 + difference) * cos_beta
-            + 2.0 * a_ratio * gamma2 * cos_beta
-            - (1.0 - total) * cos_alpha * cos_gamma
-        )
-        degree0 = (1.0 + difference) ** 2 - 4.0 * a_ratio * gamma2
-        return np.stack([degree4, degree3, degree2, degree1, degree0], axis=-1)
-
-    @staticmethod
-    def _real_roots(coefficients: Float64Array) -> tuple[Float64Array, BoolArray]:
-        leading = coefficients[:, :1]
-        is_quartic = np.greater(np.abs(leading[:, 0]), 0.0)
-        monic = coefficients[:, 1:] / np.where(is_quartic[:, None], leading, 1.0)
-        companion = np.zeros((len(coefficients), 4, 4))
-        companion[:, 0] = -monic
-        companion[:, [1, 2, 3], [0, 1, 2]] = 1.0
-        eigenvalues = np.linalg.eigvals(companion)
-        is_real = np.less_equal(
-            np.abs(eigenvalues.imag),
-            _IMAGINARY_TOLERANCE * np.maximum(1.0, np.abs(eigenvalues.real)),
-        )
-        roots = eigenvalues.real
-        powers = np.arange(4, -1, -1)
-        for _ in range(_NEWTON_ITERATIONS):
-            values = np.sum(coefficients[:, None] * roots[..., None] ** powers, -1)
-            slopes = np.sum(
-                (coefficients[:, :4] * powers[:4])[:, None]
-                * roots[..., None] ** powers[1:],
-                axis=-1,
-            )
-            is_steep = np.greater(np.abs(slopes), 0.0)
-            roots = roots - np.where(
-                is_steep, values / np.where(is_steep, slopes, 1.0), 0.0
-            )
-        return (roots, is_real & is_quartic[:, None])
-
-    @staticmethod
-    def _aligned(world: Float64Array, camera: Float64Array) -> Float64Array:
-        world_centroids = np.mean(world, axis=-2, keepdims=True)
-        camera_centroids = np.mean(camera, axis=-2, keepdims=True)
-        covariances = np.swapaxes(world - world_centroids, -1, -2) @ (
-            camera - camera_centroids
-        )
-        left, _, right = LinearAlgebra.svd(covariances)
-        signs = np.sign(
-            LinearAlgebra.determinants(
-                np.swapaxes(right, -1, -2) @ np.swapaxes(left, -1, -2)
-            )
-        )
-        corrections = np.ones((len(world), 3))
-        corrections[:, 2] = signs
-        rotations = np.swapaxes(right, -1, -2) @ (
-            corrections[..., None] * np.swapaxes(left, -1, -2)
-        )
-        translations = camera_centroids[:, 0] - np.squeeze(
-            rotations @ world_centroids[:, 0, :, None], -1
-        )
-        return PoseParameters.pack(rotations, translations)

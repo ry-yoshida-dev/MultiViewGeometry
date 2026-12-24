@@ -20,16 +20,7 @@ class EssentialMatrices:
     @staticmethod
     def cross_matrices(vectors: Float64Array) -> Float64Array:
         """Return the matrices ``[v]x`` with ``[v]x @ w = v x w``, shape (..., 3, 3)."""
-        zeros = np.zeros(vectors.shape[:-1])
-        x, y, z = vectors[..., 0], vectors[..., 1], vectors[..., 2]
-        return np.stack(
-            [
-                np.stack([zeros, -z, y], axis=-1),
-                np.stack([z, zeros, -x], axis=-1),
-                np.stack([-y, x, zeros], axis=-1),
-            ],
-            axis=-2,
-        )
+        return LinearAlgebra.cross_matrices(vectors)
 
     @staticmethod
     def from_poses(rotations: Float64Array, translations: Float64Array) -> Float64Array:
@@ -53,7 +44,10 @@ class EssentialMatrices:
     @staticmethod
     def decompositions(matrices: Float64Array) -> tuple[Float64Array, Float64Array]:
         """
-        Split essential matrices (..., 3, 3) into their four relative poses.
+        Split matrices (..., 3, 3) into the four poses of their nearest essential matrices.
+
+        The singular vectors of any matrix are those of its nearest essential
+        matrix, so projecting and splitting share one singular value decomposition.
 
         Returns
         -------
@@ -69,6 +63,84 @@ class EssentialMatrices:
         rotations = np.stack([first, first, second, second], axis=-3)
         translations = np.stack([direction, -direction, direction, -direction], -2)
         return (rotations, translations)
+
+    @staticmethod
+    def exact_decompositions(
+        matrices: Float64Array,
+    ) -> tuple[Float64Array, Float64Array]:
+        """
+        Split exact essential matrices (..., 3, 3) without a matrix decomposition.
+
+        Scaled to ``|E|_F^2 = 2``, an essential matrix ``E = [t]x R`` has the
+        cofactor matrix ``t t^T R``, whose columns are parallel to ``t``, and
+        ``[t]x E = (t t^T - I) R``. Hence ``R = cof(E) - [t]x E`` for either sign of
+        ``t``, the other rotation of the twisted pair being ``cof(E) + [t]x E``. The
+        rotations are polished by one orthonormalization step.
+
+        Parameters
+        ----------
+        matrices : Float64Array
+            Essential matrices with equal non-zero singular values and a zero one.
+
+        Returns
+        -------
+        tuple[Float64Array, Float64Array]
+            The two rotations (..., 2, 3, 3) and a unit translation (..., 3), of
+            arbitrary sign.
+        """
+        norms = np.sqrt(0.5 * np.sum(matrices * matrices, axis=(-1, -2)))
+        normalized = matrices / norms[..., np.newaxis, np.newaxis]
+        columns = np.swapaxes(normalized, -1, -2)
+        cofactor_columns = LinearAlgebra.cross(
+            columns[..., [1, 2, 0], :], columns[..., [2, 0, 1], :]
+        )
+        lengths = LinearAlgebra.norms(cofactor_columns)
+        longest = np.argmax(lengths, axis=-1)[..., np.newaxis, np.newaxis]
+        translations = np.take_along_axis(cofactor_columns, longest, axis=-2)[..., 0, :]
+        translations = translations / LinearAlgebra.norms(translations)[..., np.newaxis]
+        cofactors = np.swapaxes(cofactor_columns, -1, -2)
+        twisted = LinearAlgebra.cross_matrices(translations) @ normalized
+        rotations = np.stack([cofactors - twisted, cofactors + twisted], axis=-3)
+        return (LinearAlgebra.orthonormalized(rotations), translations)
+
+    @staticmethod
+    def front_poses(
+        matrices: Float64Array, first: Float64Array, second: Float64Array
+    ) -> tuple[Float64Array, Float64Array]:
+        """
+        Split exact essential matrices into the pose that puts one ray pair in front.
+
+        Of the twisted pair, the rotation for which the two depths of the pair share
+        their sign is kept, and the translation takes that sign, so that only one
+        correspondence is triangulated per matrix.
+
+        Parameters
+        ----------
+        matrices : Float64Array
+            Exact essential matrices with shape (K, 3, 3).
+        first, second : Float64Array
+            One unit ray pair per matrix, with shape (K, 3).
+
+        Returns
+        -------
+        tuple[Float64Array, Float64Array]
+            Rotations (K, 3, 3) and unit translations (K, 3).
+        """
+        rotations, translations = EssentialMatrices.exact_decompositions(matrices)
+        rotated = np.squeeze(rotations @ first[:, np.newaxis, :, np.newaxis], -1)
+        expanded_second = second[:, np.newaxis, :]
+        expanded_translations = translations[:, np.newaxis, :]
+        normals = LinearAlgebra.cross(rotated, expanded_second)
+        first_depths = LinearAlgebra.dot(
+            LinearAlgebra.cross(expanded_second, expanded_translations), normals
+        )
+        second_depths = LinearAlgebra.dot(
+            LinearAlgebra.cross(rotated, expanded_translations), normals
+        )
+        choices = np.where(first_depths[:, 0] * second_depths[:, 0] > 0.0, 0, 1)
+        indices = np.arange(len(matrices))
+        signs = np.where(first_depths[indices, choices] < 0.0, -1.0, 1.0)
+        return (rotations[indices, choices], signs[:, np.newaxis] * translations)
 
     @staticmethod
     def in_front(

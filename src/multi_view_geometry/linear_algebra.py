@@ -3,7 +3,7 @@ from __future__ import annotations
 from typing import cast
 
 import numpy as np
-from array_type import Float64Array
+from array_type import BoolArray, Float64Array
 
 
 class LinearAlgebra:
@@ -23,14 +23,153 @@ class LinearAlgebra:
         return cast(Float64Array, np.linalg.det(matrices))
 
     @staticmethod
-    def condition_numbers(matrices: Float64Array) -> Float64Array:
-        """Return the 2-norm condition numbers of matrices (..., N, N), shape (...,)."""
-        return cast(Float64Array, np.linalg.cond(matrices))
+    def cross(first: Float64Array, second: Float64Array) -> Float64Array:
+        """
+        Return the cross products of vectors broadcast over (..., 3).
+
+        Written out by components, which is several times faster than ``np.cross``
+        on small batches.
+        """
+        x1, y1, z1 = first[..., 0], first[..., 1], first[..., 2]
+        x2, y2, z2 = second[..., 0], second[..., 1], second[..., 2]
+        products = np.empty(np.broadcast_shapes(first.shape, second.shape))
+        products[..., 0] = y1 * z2 - z1 * y2
+        products[..., 1] = z1 * x2 - x1 * z2
+        products[..., 2] = x1 * y2 - y1 * x2
+        return products
 
     @staticmethod
-    def cross(first: Float64Array, second: Float64Array) -> Float64Array:
-        """Return the cross products of vectors broadcast over (..., 3)."""
-        return np.cross(first, second)
+    def dot(first: Float64Array, second: Float64Array) -> Float64Array:
+        """Return the dot products of vectors broadcast over (..., 3), shape (...,)."""
+        return (
+            first[..., 0] * second[..., 0]
+            + first[..., 1] * second[..., 1]
+            + first[..., 2] * second[..., 2]
+        )
+
+    @staticmethod
+    def norms(vectors: Float64Array) -> Float64Array:
+        """Return the Euclidean norms of vectors (..., 3), shape (...,)."""
+        return cast(Float64Array, np.sqrt(LinearAlgebra.dot(vectors, vectors)))
+
+    @staticmethod
+    def cross_matrices(vectors: Float64Array) -> Float64Array:
+        """Return the matrices ``[v]x`` with ``[v]x @ w = v x w``, shape (..., 3, 3)."""
+        matrices = np.zeros((*vectors.shape, 3))
+        x, y, z = vectors[..., 0], vectors[..., 1], vectors[..., 2]
+        matrices[..., 0, 1] = -z
+        matrices[..., 0, 2] = y
+        matrices[..., 1, 0] = z
+        matrices[..., 1, 2] = -x
+        matrices[..., 2, 0] = -y
+        matrices[..., 2, 1] = x
+        return matrices
+
+    @staticmethod
+    def tangent_projectors(units: Float64Array, scales: Float64Array) -> Float64Array:
+        """
+        Return ``(I - u u^T) / s`` for unit vectors (..., 3) and scales (...,).
+
+        This is the derivative of ``x / |x|`` at ``x = s u``.
+        """
+        outer = units[..., :, np.newaxis] * units[..., np.newaxis, :]
+        return (np.eye(3) - outer) / scales[..., np.newaxis, np.newaxis]
+
+    @staticmethod
+    def regular_solve(
+        matrices: Float64Array, right_hand_sides: Float64Array
+    ) -> tuple[Float64Array, BoolArray]:
+        """
+        Solve square systems, skipping the singular ones instead of raising.
+
+        Parameters
+        ----------
+        matrices : Float64Array
+            Matrices with shape (..., N, N).
+        right_hand_sides : Float64Array
+            Right-hand sides with shape (..., N, R).
+
+        Returns
+        -------
+        tuple[Float64Array, BoolArray]
+            Solutions with shape (..., N, R), meaningless where the matrix is
+            singular or not finite, and whether each matrix is regular, (...,).
+        """
+        determinants = np.linalg.slogdet(matrices)
+        signs = cast(Float64Array, determinants.sign)
+        logarithms = cast(Float64Array, determinants.logabsdet)
+        is_regular = np.not_equal(signs, 0.0) & np.isfinite(logarithms)
+        size = cast(int, matrices.shape[-1])
+        identity = np.broadcast_to(np.eye(size), matrices.shape)
+        safe = np.where(is_regular[..., np.newaxis, np.newaxis], matrices, identity)
+        solutions = np.linalg.solve(safe, right_hand_sides)
+        return (solutions, is_regular)
+
+    @staticmethod
+    def symmetric_solve(
+        matrices: Float64Array, vectors: Float64Array
+    ) -> tuple[Float64Array, Float64Array]:
+        """
+        Solve symmetric 3 x 3 systems in closed form by their adjugates.
+
+        Parameters
+        ----------
+        matrices : Float64Array
+            Symmetric matrices with shape (..., 3, 3).
+        vectors : Float64Array
+            Right-hand sides with shape (..., 3).
+
+        Returns
+        -------
+        tuple[Float64Array, Float64Array]
+            Solutions with shape (..., 3), not finite where a determinant is zero,
+            and the determinants, (...,).
+        """
+        a, b, c = matrices[..., 0, 0], matrices[..., 0, 1], matrices[..., 0, 2]
+        d, e, f = matrices[..., 1, 1], matrices[..., 1, 2], matrices[..., 2, 2]
+        adjugate_00 = d * f - e * e
+        adjugate_01 = c * e - b * f
+        adjugate_02 = b * e - c * d
+        adjugate_11 = a * f - c * c
+        adjugate_12 = b * c - a * e
+        adjugate_22 = a * d - b * b
+        determinants = a * adjugate_00 + b * adjugate_01 + c * adjugate_02
+        x, y, z = vectors[..., 0], vectors[..., 1], vectors[..., 2]
+        solutions = np.empty(np.broadcast_shapes(vectors.shape, matrices.shape[:-1]))
+        with np.errstate(divide="ignore", invalid="ignore"):
+            inverse = 1.0 / determinants
+            solutions[..., 0] = (
+                adjugate_00 * x + adjugate_01 * y + adjugate_02 * z
+            ) * inverse
+            solutions[..., 1] = (
+                adjugate_01 * x + adjugate_11 * y + adjugate_12 * z
+            ) * inverse
+            solutions[..., 2] = (
+                adjugate_02 * x + adjugate_12 * y + adjugate_22 * z
+            ) * inverse
+        return (solutions, determinants)
+
+    @staticmethod
+    def orthonormalized(matrices: Float64Array) -> Float64Array:
+        """
+        Return nearly orthogonal matrices (..., 3, 3) moved closer to orthogonal.
+
+        One step of the Bjorck-Bowie iteration ``R (3 I - R^T R) / 2`` squares the
+        deviation from orthogonality without a decomposition.
+        """
+        gram = np.swapaxes(matrices, -1, -2) @ matrices
+        return 1.5 * matrices - 0.5 * (matrices @ gram)
+
+    @staticmethod
+    def einsum(subscripts: str, *operands: Float64Array) -> Float64Array:
+        """Return ``numpy.einsum`` of real operands, typed as a float array."""
+        return cast(Float64Array, np.einsum(subscripts, *operands))
+
+    @staticmethod
+    def components(array: Float64Array) -> tuple[Float64Array, ...]:
+        """Return the slices of ``array`` along its last axis, as views."""
+        count = cast(int, array.shape[-1])
+        return tuple(array[..., index] for index in range(count))
 
     @staticmethod
     def leading_shape(array: Float64Array, trailing: int) -> tuple[int, ...]:

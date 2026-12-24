@@ -4,6 +4,8 @@ from typing import Protocol
 
 from array_type import Float64Array
 
+from .linearization import Linearization
+
 
 class RefinableModel(Protocol):
     """
@@ -34,6 +36,15 @@ class RefinableModel(Protocol):
         Return smooth residual vectors with shape (K, N, C) for parameters (K, P).
 
         Their squared norms are minimized; they vanish for noise-free rows.
+        """
+        ...
+
+    def linearize(self, parameters: Float64Array, rows: Float64Array) -> Linearization:
+        """
+        Return the residuals (N, C) of one model (P,) and their Jacobians (N, C, D).
+
+        The residuals equal :meth:`refinement_residuals`, and the Jacobians are
+        taken with respect to the steps of :meth:`retract` at zero.
         """
         ...
 

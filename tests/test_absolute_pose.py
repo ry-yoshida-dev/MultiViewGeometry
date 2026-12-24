@@ -1,9 +1,12 @@
+import math
+
 import numpy as np
 import pytest
 from array_type import Float64Array
 from sample_consensus import MagsacEvaluatorConfig, SACRunner
 
 from multi_view_geometry import (
+    P3PMethod,
     P3PSolver,
     PointRays,
     ReprojectionAngleResidualCalculator,
@@ -107,5 +110,117 @@ def test_consensus_rejects_outliers(is_planar: bool) -> None:
     ).run(PointRays(observed, points))
     assert errors(result.model.parameters[np.newaxis], rotation, center)[0] < 0.1
     assert rotation_errors(result.model.rotation_matrix, rotation) < 3e-3
+    assert np.mean(result.is_inlier[np.logical_not(is_outlier)]) > 0.95
+    assert np.mean(result.is_inlier[is_outlier]) < 0.05
+
+
+def narrow_scene(
+    seed: int, half_angle: float, depth: float, spread: float
+) -> tuple[Float64Array, Float64Array, Float64Array, Float64Array]:
+    # Points within a cone about the optical axis, at depths depth +- spread.
+    generator = np.random.default_rng(seed)
+    rotation = random_rotation(generator)
+    center = generator.normal(size=3)
+    count = 300
+    offsets = generator.uniform(-1.0, 1.0, (count, 2)) * math.tan(half_angle)
+    depths = generator.uniform(depth - spread, depth + spread, (count, 1))
+    camera_points = np.concatenate([offsets, np.ones((count, 1))], axis=1) * depths
+    points = camera_points @ rotation + center
+    return rotation, center, unit(camera_points), points
+
+
+def minimal_errors(
+    solver: P3PSolver,
+    rotation: Float64Array,
+    center: Float64Array,
+    rows: Float64Array,
+    seed: int,
+) -> Float64Array:
+    # The smallest relative pose error of each of 100 samples.
+    generator = np.random.default_rng(seed)
+    samples = np.stack(
+        [rows[generator.choice(len(rows), 3, replace=False)] for _ in range(100)]
+    )
+    scale = float(np.max(np.linalg.norm(rows[:, 3:] - center, axis=-1)))
+    best: list[float] = []
+    for index in range(len(samples)):
+        poses = solver.solve_minimal(samples[index : index + 1])
+        rotations = PoseParameters.rotations(poses)
+        translations = PoseParameters.translations(poses)
+        centers = -np.squeeze(
+            np.swapaxes(rotations, -1, -2) @ translations[..., None], -1
+        )
+        errors = (
+            rotation_errors(rotations, rotation)
+            + np.linalg.norm(centers - center, axis=-1) / scale
+        )
+        best.append(float(np.min(errors, initial=np.inf)))
+    return np.array(best)
+
+
+@pytest.mark.parametrize(
+    ("half_angle", "depth", "spread"),
+    [(0.6, 10.0, 5.0), (np.radians(0.5), 10.0, 5.0), (0.3, 1000.0, 1.0)],
+    ids=["generic", "narrow", "far"],
+)
+def test_lambda_twist_is_precise_in_hard_scenes(
+    half_angle: float, depth: float, spread: float
+) -> None:
+    rotation, center, rays, points = narrow_scene(7, half_angle, depth, spread)
+    rows = PointRays(rays, points).rows
+    errors = minimal_errors(P3PSolver(), rotation, center, rows, seed=8)
+    assert np.max(errors) < 1e-8
+
+
+@pytest.mark.parametrize("method", list(P3PMethod))
+def test_each_method_recovers_generic_poses(method: P3PMethod) -> None:
+    rotation, center, rays, points = narrow_scene(9, 0.6, 10.0, 5.0)
+    rows = PointRays(rays, points).rows
+    errors = minimal_errors(P3PSolver(method=method), rotation, center, rows, seed=10)
+    assert np.max(errors) < 1e-6
+
+
+@pytest.mark.parametrize("method", list(P3PMethod))
+def test_symmetric_triangle_with_vanishing_leading_coefficients(
+    method: P3PMethod,
+) -> None:
+    # An equilateral triangle centered on the optical axis makes every cosine and
+    # every side equal, so both end coefficients of the cubic and of the quartic
+    # vanish or coincide.
+    angles = 2.0 * np.pi * np.arange(3) / 3.0
+    points = np.stack([np.cos(angles), np.sin(angles), np.full(3, 4.0)], axis=-1)
+    rows = PointRays(unit(points), points).rows[np.newaxis]
+    poses = P3PSolver(method=method).solve_minimal(rows)
+    errors = rotation_errors(
+        PoseParameters.rotations(poses), np.eye(3)
+    ) + np.linalg.norm(PoseParameters.translations(poses), axis=-1)
+    assert np.min(errors) < 1e-9
+
+
+def test_depth_iterations_are_validated() -> None:
+    with pytest.raises(ValueError, match="depth iterations"):
+        _ = P3PSolver(depth_iterations=-1)
+    rotation, center, rays, points = narrow_scene(11, 0.6, 10.0, 5.0)
+    rows = PointRays(rays, points).rows
+    errors = minimal_errors(
+        P3PSolver(depth_iterations=0), rotation, center, rows, seed=12
+    )
+    assert np.median(errors) < 1e-9
+
+
+@pytest.mark.parametrize("method", list(P3PMethod))
+def test_consensus_with_each_method(method: P3PMethod) -> None:
+    rotation, center, rays, points = scene(13, count=300)
+    generator = np.random.default_rng(14)
+    observed, is_outlier = replace_with_outliers(
+        add_noise(rays, SIGMA, generator), 0.4, generator
+    )
+    result = SACRunner(
+        solver=P3PSolver(method=method),
+        residual_calculator=ReprojectionAngleResidualCalculator(),
+        evaluator_config=MagsacEvaluatorConfig(threshold=3 * SIGMA),
+        seed=0,
+    ).run(PointRays(observed, points))
+    assert errors(result.model.parameters[np.newaxis], rotation, center)[0] < 0.1
     assert np.mean(result.is_inlier[np.logical_not(is_outlier)]) > 0.95
     assert np.mean(result.is_inlier[is_outlier]) < 0.05
