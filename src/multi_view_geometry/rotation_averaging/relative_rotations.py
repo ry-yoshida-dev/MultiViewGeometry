@@ -1,0 +1,90 @@
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+import numpy as np
+from array_type import Float64Array, IntegerArray
+from rotation import SpecialOrthogonalMatrix
+
+from ..graph_edges import GraphEdges
+from ..measurement_weights import MeasurementWeights
+
+
+@dataclass(frozen=True, eq=False)
+class RelativeRotations:
+    """
+    Measured rotations between pairs of cameras, the input of rotation averaging.
+
+    The absolute rotation ``R_i`` of camera i maps world directions into its frame,
+    as in an absolute :class:`Pose`. The relative rotation of a pair (i, j) maps
+    camera i's frame into camera j's, as in a relative :class:`Pose` from i to j:
+    ``R_ij = R_j R_i^T``.
+
+    Parameters
+    ----------
+    pairs : array_like
+        Cameras (i, j) of each measurement, with shape (E, 2). Pairs may repeat.
+    matrices : array_like
+        Relative rotations ``R_ij`` with shape (E, 3, 3).
+    camera_count : int
+        Number of cameras N.
+    weights : array_like, optional
+        Positive confidence of each measurement, with shape (E,), such as its
+        inlier count. Defaults to ones.
+
+    Raises
+    ------
+    ValueError
+        If the pairs are invalid (see :class:`GraphEdges`), the matrices do not
+        have shape (E, 3, 3) or are not rotations within 1e-6, or the weights do
+        not have shape (E,) or are not positive and finite.
+    """
+
+    pairs: IntegerArray
+    matrices: Float64Array
+    camera_count: int
+    weights: Float64Array | None = None
+
+    def __post_init__(self) -> None:
+        """Validate the measurements and store read-only copies."""
+        graph = GraphEdges(np.asarray(self.pairs), self.camera_count)
+        count = graph.count
+        matrices = np.array(self.matrices, dtype=np.float64, copy=True)
+        if count == 0 and matrices.size == 0:
+            matrices = np.zeros((0, 3, 3))
+        if matrices.shape != (count, 3, 3):
+            raise ValueError(
+                f"Invalid matrices: must have shape ({count}, 3, 3), got shape {matrices.shape}."
+            )
+        if not np.all(np.isfinite(matrices)):
+            raise ValueError("Invalid matrices: must be finite.")
+        SpecialOrthogonalMatrix.validate(matrices)
+        weights = MeasurementWeights.validated(self.weights, count)
+        for array in (matrices, weights):
+            array.setflags(write=False)
+        object.__setattr__(self, "pairs", graph.pairs)
+        object.__setattr__(self, "matrices", matrices)
+        object.__setattr__(self, "weights", weights)
+
+    @property
+    def graph(self) -> GraphEdges:
+        """Return the camera pairs as a graph over the N cameras."""
+        return GraphEdges(self.pairs, self.camera_count)
+
+    @property
+    def edge_weights(self) -> Float64Array:
+        """Return the weight of each measurement, ones when none were given, (E,)."""
+        return np.ones(len(self.pairs)) if self.weights is None else self.weights
+
+    def residual_matrices(self, rotations: Float64Array) -> Float64Array:
+        """
+        Return ``R_j^T R_ij R_i`` of each pair, the identity where consistent, (E, 3, 3).
+
+        Parameters
+        ----------
+        rotations : Float64Array
+            Absolute rotations ``R_i`` with shape (N, 3, 3).
+        """
+        first = rotations[self.pairs[:, 0]]
+        second = rotations[self.pairs[:, 1]]
+        return np.swapaxes(second, -1, -2) @ self.matrices @ first

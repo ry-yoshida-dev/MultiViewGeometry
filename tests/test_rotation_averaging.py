@@ -1,0 +1,242 @@
+import functools
+import math
+from collections.abc import Callable
+
+import numpy as np
+import pytest
+
+from multi_view_geometry import (
+    GlobalRotationAverager,
+    LinearSolver,
+    RelativeRotations,
+    RobustKernel,
+    RotationAveragingParameters,
+    RotationInitializationMethod,
+)
+from multi_view_geometry.rotation_averaging import (
+    ChordalRotationInitializer,
+    SpanningTreeRotationInitializer,
+)
+
+from .multi_view_scenes import (
+    camera_pairs,
+    random_rotations,
+    relative_rotations,
+    rotation_errors,
+)
+
+ONE_DEGREE = math.radians(1.0)
+
+
+def _scene(
+    count: int, noise: float, outlier_ratio: float, seed: int = 0, degree: int = 10
+) -> tuple[np.ndarray, RelativeRotations, np.ndarray]:
+    generator = np.random.default_rng(seed)
+    rotations = random_rotations(count, generator)
+    pairs = camera_pairs(count, degree, generator)
+    matrices, is_outlier = relative_rotations(
+        rotations, pairs, noise, outlier_ratio, generator
+    )
+    return (rotations, RelativeRotations(pairs, matrices, count), is_outlier)
+
+
+@pytest.mark.parametrize("initialization", list(RotationInitializationMethod))
+def test_noise_free_rotations_are_recovered_exactly(
+    initialization: RotationInitializationMethod,
+) -> None:
+    truth, relative, _ = _scene(80, 0.0, 0.0)
+    result = GlobalRotationAverager(
+        RotationAveragingParameters(initialization=initialization)
+    ).average(relative)
+    assert np.max(rotation_errors(result.rotations, truth)) < 1e-10
+    assert np.max(result.residual_angles) < 1e-10
+    assert result.is_converged
+    # The gauge: the first camera keeps the identity.
+    np.testing.assert_allclose(result.rotations[:1], np.eye(3)[np.newaxis], atol=1e-14)
+
+
+@pytest.mark.parametrize("initialization", list(RotationInitializationMethod))
+def test_noisy_rotations_reach_the_noise_level(
+    initialization: RotationInitializationMethod,
+) -> None:
+    truth, relative, _ = _scene(200, 2.0 * ONE_DEGREE, 0.0)
+    result = GlobalRotationAverager(
+        RotationAveragingParameters(initialization=initialization)
+    ).average(relative)
+    errors = rotation_errors(result.rotations, truth)
+    # Each camera averages about ten measurements of 2 degrees RMS.
+    assert np.median(errors) < 0.7 * ONE_DEGREE
+    assert np.max(errors) < 2.5 * ONE_DEGREE
+
+
+def test_chordal_start_rejects_a_fifth_of_outliers() -> None:
+    truth, relative, is_outlier = _scene(300, 2.0 * ONE_DEGREE, 0.2)
+    result = GlobalRotationAverager().average(relative)
+    errors = rotation_errors(result.rotations, truth)
+    assert np.median(errors) < 0.8 * ONE_DEGREE
+    assert np.percentile(errors, 99) < 3.0 * ONE_DEGREE
+    is_flagged = result.residual_angles > 10.0 * ONE_DEGREE
+    assert np.mean(is_flagged[is_outlier]) > 0.95
+    assert np.mean(is_flagged[~is_outlier]) < 0.01
+
+
+def test_spanning_tree_follows_the_heaviest_measurements() -> None:
+    truth, relative, is_outlier = _scene(100, 0.0, 0.3)
+    weights = np.where(is_outlier, 1.0, 100.0)
+    weighted = RelativeRotations(relative.pairs, relative.matrices, 100, weights)
+    rotations = SpanningTreeRotationInitializer().initialize(weighted)
+    assert np.max(rotation_errors(rotations, truth)) < 1e-10
+
+
+def test_spanning_tree_start_breaks_under_outliers_where_chordal_does_not() -> None:
+    truth, relative, _ = _scene(200, ONE_DEGREE, 0.2, seed=3)
+    errors = {
+        method: rotation_errors(
+            GlobalRotationAverager(RotationAveragingParameters(initialization=method))
+            .average(relative)
+            .rotations,
+            truth,
+        )
+        for method in RotationInitializationMethod
+    }
+    chordal = errors[RotationInitializationMethod.CHORDAL]
+    tree = errors[RotationInitializationMethod.SPANNING_TREE]
+    assert np.percentile(chordal, 95) < 3.0 * ONE_DEGREE
+    assert np.percentile(tree, 95) > np.percentile(chordal, 95)
+
+
+def test_refinement_improves_on_the_start() -> None:
+    truth, relative, _ = _scene(150, 3.0 * ONE_DEGREE, 0.0)
+    start = SpanningTreeRotationInitializer().initialize(relative)
+    result = GlobalRotationAverager(
+        RotationAveragingParameters(
+            initialization=RotationInitializationMethod.SPANNING_TREE
+        )
+    ).average(relative)
+    assert np.median(rotation_errors(result.rotations, truth)) < 0.5 * np.median(
+        rotation_errors(start, truth)
+    )
+
+
+def test_components_get_their_own_gauge_and_lonely_cameras_none() -> None:
+    generator = np.random.default_rng(1)
+    truth = random_rotations(9, generator)
+    pairs = np.array([[0, 1], [1, 2], [2, 0], [4, 5], [5, 6], [6, 7], [7, 4]])
+    matrices, _ = relative_rotations(truth, pairs, 0.0, 0.0, generator)
+    result = GlobalRotationAverager().average(RelativeRotations(pairs, matrices, 9))
+    np.testing.assert_array_equal(
+        result.component_indices, [0, 0, 0, -1, 1, 1, 1, 1, -1]
+    )
+    np.testing.assert_array_equal(result.is_estimated, result.component_indices >= 0)
+    assert result.component_count == 2
+    assert np.all(np.isnan(result.rotations[[3, 8]]))
+    np.testing.assert_allclose(result.rotations[[0, 4]], [np.eye(3)] * 2, atol=1e-14)
+    for members in ([0, 1, 2], [4, 5, 6, 7]):
+        assert (
+            np.max(rotation_errors(result.rotations[members], truth[members])) < 1e-10
+        )
+
+
+def test_one_measurement_fixes_two_cameras_and_none_fixes_nothing() -> None:
+    generator = np.random.default_rng(2)
+    truth = random_rotations(3, generator)
+    single = truth[1:2] @ np.swapaxes(truth[:1], -1, -2)
+    result = GlobalRotationAverager().average(
+        RelativeRotations(np.array([[0, 1]]), single, 3)
+    )
+    np.testing.assert_allclose(result.rotations[1:2], single, atol=1e-12)
+    np.testing.assert_array_equal(result.is_estimated, [True, True, False])
+    empty = GlobalRotationAverager().average(
+        RelativeRotations(np.zeros((0, 2), dtype=np.int64), np.zeros((0, 3, 3)), 3)
+    )
+    assert not np.any(empty.is_estimated)
+    assert empty.residual_angles.shape == (0,)
+
+
+def test_reversed_and_repeated_pairs_count_alike() -> None:
+    truth, relative, _ = _scene(30, 0.0, 0.0)
+    pairs = np.concatenate([relative.pairs, relative.pairs[:, ::-1]])
+    matrices = np.concatenate(
+        [relative.matrices, np.swapaxes(relative.matrices, -1, -2)]
+    )
+    for method in RotationInitializationMethod:
+        result = GlobalRotationAverager(
+            RotationAveragingParameters(initialization=method)
+        ).average(RelativeRotations(pairs, matrices, 30))
+        assert np.max(rotation_errors(result.rotations, truth)) < 1e-10
+
+
+@pytest.mark.parametrize(
+    "kernel", [RobustKernel.GEMAN_MCCLURE, RobustKernel.CAUCHY, RobustKernel.HUBER]
+)
+def test_kernels_and_solvers_agree_on_clean_data(kernel: RobustKernel) -> None:
+    truth, relative, _ = _scene(60, ONE_DEGREE, 0.0)
+    results = [
+        GlobalRotationAverager(
+            RotationAveragingParameters(
+                kernel=kernel, linear_solver=solver, step_tolerance=1e-9
+            )
+        ).average(relative)
+        for solver in LinearSolver
+    ]
+    np.testing.assert_allclose(results[0].rotations, results[1].rotations, atol=1e-7)
+    assert np.median(rotation_errors(results[0].rotations, truth)) < ONE_DEGREE
+
+
+def test_weights_scale_the_least_squares_only_when_asked() -> None:
+    truth, relative, is_outlier = _scene(60, 0.0, 0.1)
+    weights = np.where(is_outlier, 1e-6, 1.0)
+    weighted = RelativeRotations(relative.pairs, relative.matrices, 60, weights)
+    plain = ChordalRotationInitializer().initialize(weighted)
+    scaled = ChordalRotationInitializer(is_weighted=True).initialize(weighted)
+    assert np.max(rotation_errors(scaled, truth)) < 1e-4
+    assert np.max(rotation_errors(plain, truth)) > 1e-2
+
+
+def test_skipping_both_stages_returns_the_start() -> None:
+    _, relative, _ = _scene(40, ONE_DEGREE, 0.0)
+    result = GlobalRotationAverager(
+        RotationAveragingParameters(l1_iterations=0, irls_iterations=0)
+    ).average(relative)
+    start = ChordalRotationInitializer().initialize(relative)
+    np.testing.assert_array_equal(result.rotations, start)
+    assert (result.l1_iterations, result.irls_iterations) == (0, 0)
+    assert result.is_converged
+
+
+def test_invalid_measurements_are_rejected() -> None:
+    rotation = np.eye(3)[np.newaxis]
+    with pytest.raises(ValueError, match="different nodes"):
+        _ = RelativeRotations(np.array([[1, 1]]), rotation, 3)
+    with pytest.raises(ValueError, match="lie in"):
+        _ = RelativeRotations(np.array([[0, 3]]), rotation, 3)
+    with pytest.raises(ValueError, match="shape"):
+        _ = RelativeRotations(np.array([[0, 1]]), np.eye(3), 3)
+    with pytest.raises(ValueError, match="orthogonal"):
+        _ = RelativeRotations(np.array([[0, 1]]), 2.0 * rotation, 3)
+    with pytest.raises(ValueError, match="positive"):
+        _ = RelativeRotations(np.array([[0, 1]]), rotation, 3, weights=np.zeros(1))
+    with pytest.raises(ValueError, match="integers"):
+        _ = RelativeRotations(np.array([[0.0, 1.0]]), rotation, 3)
+
+
+@pytest.mark.parametrize(
+    "create",
+    [
+        functools.partial(RotationAveragingParameters, l1_iterations=-1),
+        functools.partial(RotationAveragingParameters, irls_iterations=-1),
+        functools.partial(RotationAveragingParameters, kernel_scale=0.0),
+        functools.partial(RotationAveragingParameters, l1_scale=math.inf),
+        functools.partial(RotationAveragingParameters, step_tolerance=-1.0),
+    ],
+)
+def test_invalid_parameters_are_rejected(
+    create: Callable[[], RotationAveragingParameters],
+) -> None:
+    with pytest.raises(ValueError, match="Invalid"):
+        _ = create()
+
+
+def test_initialization_capabilities() -> None:
+    assert RotationInitializationMethod.CHORDAL.is_linear_solve
+    assert not RotationInitializationMethod.SPANNING_TREE.is_linear_solve

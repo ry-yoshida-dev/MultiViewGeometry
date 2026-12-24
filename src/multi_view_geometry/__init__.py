@@ -1,4 +1,5 @@
 from .absolute_pose import P3PMethod, P3PSolver, ReprojectionAngleResidualCalculator
+from .graph_edges import GraphEdges
 from .homography import (
     HomographyDecomposition,
     HomographyDecompositionMethod,
@@ -8,6 +9,7 @@ from .homography import (
     HomographySolver,
     PlanarPose,
 )
+from .linear_solver import LinearSolver
 from .point_rays import PointRays
 from .pose import Pose
 from .ray_pairs import RayPairs
@@ -24,6 +26,14 @@ from .relative_pose import (
     EssentialMatrices,
     FivePointRelativePoseSolver,
     RelativePoseSolver,
+)
+from .robust_kernel import RobustKernel
+from .rotation_averaging import (
+    GlobalRotationAverager,
+    RelativeRotations,
+    RotationAveragingParameters,
+    RotationAveragingResult,
+    RotationInitializationMethod,
 )
 from .triangulation import (
     RayTriangulator,
@@ -42,12 +52,15 @@ __all__ = [
     "EpipolarResidualCalculator",
     "EssentialMatrices",
     "FivePointRelativePoseSolver",
+    "GlobalRotationAverager",
+    "GraphEdges",
     "HomographyDecomposition",
     "HomographyDecompositionMethod",
     "HomographyDistance",
     "HomographyMatrix",
     "HomographyResidualCalculator",
     "HomographySolver",
+    "LinearSolver",
     "Linearization",
     "P3PMethod",
     "P3PSolver",
@@ -58,7 +71,12 @@ __all__ = [
     "RayTriangulator",
     "RefinableModel",
     "RelativePoseSolver",
+    "RelativeRotations",
     "ReprojectionAngleResidualCalculator",
+    "RobustKernel",
+    "RotationAveragingParameters",
+    "RotationAveragingResult",
+    "RotationInitializationMethod",
     "TriangulatedPoints",
     "TriangulationAngles",
     "TriangulationMethod",

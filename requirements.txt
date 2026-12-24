@@ -2,3 +2,4 @@ numpy>=2.2
 array-type @ git+https://github.com/ry-yoshida-dev/ArrayType.git
 rotation @ git+https://github.com/ry-yoshida-dev/Rotation.git
 sample-consensus @ git+https://github.com/ry-yoshida-dev/SampleConsensus.git
+scipy>=1.14

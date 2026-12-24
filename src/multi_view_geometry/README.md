@@ -2,7 +2,7 @@
 
 ## Overview
 
-Ray-based geometry of calibrated cameras: input data, poses, the shared weighted refinement, and the solvers grouped by problem.
+Ray-based geometry of calibrated cameras: input data, poses, the shared weighted refinement, the solvers grouped by problem, and the global rotation averaging of many cameras.
 
 ## Components
 
@@ -12,6 +12,7 @@ Ray-based geometry of calibrated cameras: input data, poses, the shared weighted
 | [absolute_pose/](absolute_pose/README.md) | Camera pose from rays to known points |
 | [homography/](homography/README.md) | Homographies of planar scenes and pure rotations, and their split into poses |
 | [triangulation/](triangulation/README.md) | Points from rays of several views |
+| [rotation_averaging/](rotation_averaging/README.md) | Global rotations from relative rotations |
 | [refinement/](refinement/README.md) | Weighted Levenberg-Marquardt refinement shared by the solvers |
 | [pose.py](pose.py) | `Pose`: rigid transform with its rotation, translation, center, and inverse |
 | [pose_parameters.py](pose_parameters.py) | `PoseParameters`: poses as flat parameter rows for the solvers |
@@ -23,4 +24,8 @@ Ray-based geometry of calibrated cameras: input data, poses, the shared weighted
 | [ray_conditioning.py](ray_conditioning.py) | `RayConditioning`: whitening of rays, the conditioning of linear solvers on the sphere |
 | [ray_angles.py](ray_angles.py) | `RayAngles`: angles in the chord form and smooth differences between rays |
 | [linear_algebra.py](linear_algebra.py) | `LinearAlgebra`: batched small-matrix kernels, closed-form products, tangent bases, and solves with float64 result types |
+| [robust_kernel.py](robust_kernel.py) | `RobustKernel`: squared, Huber, soft L1, Cauchy, and Geman-McClure losses with their weights |
+| [linear_solver.py](linear_solver.py) | `LinearSolver`: direct or conjugate-gradient solves of sparse positive definite systems |
+| [graph_edges.py](graph_edges.py) | `GraphEdges`: validated node pairs with degrees, connected components, and adjacency |
+| [measurement_weights.py](measurement_weights.py) | `MeasurementWeights`: validation of optional positive weights |
 | [py.typed](py.typed) | Marker declaring the package as typed for static analysers |

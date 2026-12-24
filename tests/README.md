@@ -2,7 +2,7 @@
 
 ## Overview
 
-Pytest suite for the `multi_view_geometry` package. Synthetic scenes cover ordinary, planar, omnidirectional, and purely rotating views, with noise and outliers.
+Pytest suite for the `multi_view_geometry` package. Synthetic scenes cover ordinary, planar, omnidirectional, and purely rotating views, and graphs of many cameras, with noise and outliers.
 
 ## Components
 
@@ -15,6 +15,10 @@ Pytest suite for the `multi_view_geometry` package. Synthetic scenes cover ordin
 | [test_absolute_pose.py](test_absolute_pose.py) | P3P solutions of each method in generic, narrow, far, and degenerate scenes, residuals, retraction, and consensus with outliers |
 | [test_homography.py](test_homography.py) | Minimal and linear homographies in generic, fronto-parallel, oblique, wide-angle, and pure-rotation scenes, screening, both distances, consensus with outliers, and both decompositions |
 | [test_triangulation.py](test_triangulation.py) | Intersections and angular costs of each method, ray groups, triangulation angles, consensus, weighted solutions, and batched triangulation |
+| [multi_view_scenes.py](multi_view_scenes.py) | Many-camera scenes: rotations, camera graphs, relative rotations, and gauge-free errors |
+| [test_rotation_averaging.py](test_rotation_averaging.py) | Exact recovery, noise, outliers, components, starts, refinement, and validation of rotation averaging |
+| [test_graph_edges.py](test_graph_edges.py) | Components and adjacency of graphs, and the linear solvers |
+| [test_robust_kernel.py](test_robust_kernel.py) | Costs and weights of the robust kernels |
 | [test_weighted_refinement.py](test_weighted_refinement.py) | Settings, weight validation, and warm starts of the refinement |
 | [test_linear_algebra.py](test_linear_algebra.py) | Tangent bases of unit vectors |
 | [test_ray_conditioning.py](test_ray_conditioning.py) | Whitening of narrow, wide, and planar rays |
