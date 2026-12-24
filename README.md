@@ -14,7 +14,7 @@ Minimal solvers for the geometry of calibrated cameras, built for [SampleConsens
 
 Residuals are angles, so divide a pixel threshold by the focal length. Each solver keeps only the poses that put the sample in front of the cameras. Its weighted refinement starts from the model of the previous round, when SampleConsensus passes one, or from well-spread minimal samples, and minimizes smooth angular residuals by Levenberg-Marquardt with analytic Jacobians; relative poses also start from the linear eight-point solution, so planar scenes work. Homographies keep their sign, so they too work beyond 90 degrees; `HomographyDecomposition` splits one into the poses and plane normals that see the plane in front of both cameras, or recognizes a pure rotation. `RayTriangulator` intersects the rays of many points at once, with triangulation angles and validity, and `TriangulationAngles` gives the angles of points already known.
 
-For many cameras, as in global structure from motion, `GlobalRotationAverager` turns relative rotations into global ones (GLOMAP: a start, then L1 and robust reweighted refinement). It takes plain arrays and reports cameras it cannot determine instead of guessing them.
+For many cameras, as in global structure from motion, `GlobalRotationAverager` turns relative rotations into global ones (GLOMAP: a start, then L1 and robust reweighted refinement), and `GlobalPositioningMethod` turns the rotated rays into camera centers and points without relative scales: GLOMAP's joint positioning of cameras and points, or BATA or LUD translation averaging of relative directions followed by triangulation. Both take plain arrays and report cameras they cannot determine instead of guessing them.
 
 Each choice of algorithm is one enum, with its trade-offs in the member docstrings:
 
@@ -26,8 +26,10 @@ Each choice of algorithm is one enum, with its trade-offs in the member docstrin
 | `HomographyDecompositionMethod` | `FAUGERAS` (Faugeras and Lustman, 1988; singular value decomposition), `MALIS_VARGAS` (Malis and Vargas, 2007; as in COLMAP) | `HomographyDecomposition` |
 | `TriangulationMethod` | `OPTIMAL_ANGULAR` (Lee and Civera, 2019; Gauss-Newton for more rays), `INVERSE_DEPTH_WEIGHTED_MIDPOINT`, `MIDPOINT` | `TriangulationSolver`, `RayTriangulator` |
 | `RotationInitializationMethod` | `CHORDAL` (least squares over all measurements), `SPANNING_TREE` (GLOMAP's start) | `GlobalRotationAverager` |
-| `RobustKernel` | `SQUARED`, `HUBER`, `SOFT_L1`, `CAUCHY`, `GEMAN_MCCLURE` | `RotationAveragingParameters` |
-| `LinearSolver` | `DIRECT` (dense Cholesky or sparse LU), `CONJUGATE_GRADIENT` (Jacobi-preconditioned) | `RotationAveragingParameters` |
+| `GlobalPositioningMethod` | `JOINT` (GLOMAP; cameras and points together), `BATA` (Zhuang et al., 2018), `LUD` (Özyeşil and Singer, 2015) | `GlobalPositioningMethod.build` |
+| `PositionInitializationMethod` | `LINEAR` (ShapeFit objective by reweighted linear solves), `RANDOM` (GLOMAP's start) | `GlobalPositioningParameters` |
+| `RobustKernel` | `SQUARED`, `HUBER`, `SOFT_L1`, `CAUCHY`, `GEMAN_MCCLURE` | `RotationAveragingParameters`, `GlobalPositioningParameters` |
+| `LinearSolver` | `DIRECT` (dense Cholesky or sparse LU), `CONJUGATE_GRADIENT` (Jacobi-preconditioned) | `RotationAveragingParameters`, `GlobalPositioningParameters` |
 | `DerivativeMethod` | `ANALYTIC`, `CENTRAL_DIFFERENCE` (to verify a model's Jacobians) | `WeightedRefinement` |
 
 ## Installation
@@ -120,7 +122,12 @@ for planar_pose in HomographyDecomposition().poses(homography.model, inlier_pair
 ```python
 import numpy as np
 
-from multi_view_geometry import GlobalRotationAverager, RelativeRotations
+from multi_view_geometry import (
+    GlobalPositioningMethod,
+    GlobalRotationAverager,
+    ObservationRays,
+    RelativeRotations,
+)
 
 # Relative rotations R_j R_i^T of camera pairs: global rotations, the first fixed.
 pairs = np.array([[0, 1], [1, 2], [0, 2]])
@@ -128,4 +135,16 @@ turn = np.array([[0.0, -1.0, 0.0], [1.0, 0.0, 0.0], [0.0, 0.0, 1.0]])
 matrices = np.stack([turn, turn, turn @ turn])
 rotations = GlobalRotationAverager().average(RelativeRotations(pairs, matrices, 3))
 print(np.allclose(rotations.rotations[2], turn @ turn))  # True
+
+# World-frame rays from three cameras to 20 points: centers and points up to scale.
+generator = np.random.default_rng(0)
+centers = np.array([[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]])
+points = generator.uniform([-3.0, -3.0, 4.0], [3.0, 3.0, 8.0], (20, 3))
+camera_indices = np.repeat(np.arange(3), 20)
+point_indices = np.tile(np.arange(20), 3)
+rays = points[point_indices] - centers[camera_indices]
+positions = GlobalPositioningMethod.JOINT.build().position(
+    ObservationRays(camera_indices, point_indices, rays, 3, 20)
+)
+print(positions.is_converged, positions.centers.shape)  # True (3, 3)
 ```

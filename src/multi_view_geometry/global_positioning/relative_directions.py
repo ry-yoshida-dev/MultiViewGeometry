@@ -1,0 +1,69 @@
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+import numpy as np
+from array_type import Float64Array, IntegerArray
+
+from ..directions import Directions
+from ..graph_edges import GraphEdges
+from ..measurement_weights import MeasurementWeights
+
+
+@dataclass(frozen=True, eq=False)
+class RelativeDirections:
+    """
+    World-frame directions between camera centers, the input of translation averaging.
+
+    For a relative pose ``(R_ij, t_ij)`` from camera i to camera j, the center of
+    j seen from i points along ``−R_j^T t_ij`` in the world frame, given the
+    absolute rotation ``R_j`` of camera j.
+
+    Parameters
+    ----------
+    pairs : array_like
+        Cameras (i, j) of each measurement, with shape (E, 2).
+    directions : array_like
+        Direction from ``c_i`` toward ``c_j`` of each measurement, with shape
+        (E, 3), of any length.
+    camera_count : int
+        Number of cameras N.
+    weights : array_like, optional
+        Positive weight of each measurement, with shape (E,). Defaults to ones.
+
+    Raises
+    ------
+    ValueError
+        If the pairs are invalid (see :class:`GraphEdges`), a direction is zero or
+        not finite, or the weights are not positive and finite.
+    """
+
+    pairs: IntegerArray
+    directions: Float64Array
+    camera_count: int
+    weights: Float64Array | None = None
+
+    def __post_init__(self) -> None:
+        """Validate the measurements and store read-only copies."""
+        graph = GraphEdges(np.asarray(self.pairs), self.camera_count)
+        directions = (
+            np.zeros((0, 3))
+            if graph.count == 0 and np.size(self.directions) == 0
+            else Directions.unit(self.directions, "directions", graph.count)
+        )
+        weights = MeasurementWeights.validated(self.weights, graph.count)
+        for array in (directions, weights):
+            array.setflags(write=False)
+        object.__setattr__(self, "pairs", graph.pairs)
+        object.__setattr__(self, "directions", directions)
+        object.__setattr__(self, "weights", weights)
+
+    @property
+    def count(self) -> int:
+        """Return the number of measurements E."""
+        return len(self.pairs)
+
+    @property
+    def direction_weights(self) -> Float64Array:
+        """Return the weight of each measurement, ones when none were given, (E,)."""
+        return np.ones(self.count) if self.weights is None else self.weights
