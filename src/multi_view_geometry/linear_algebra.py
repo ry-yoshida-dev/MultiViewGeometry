@@ -92,7 +92,9 @@ class LinearAlgebra:
 
     @staticmethod
     def regular_solve(
-        matrices: Float64Array, right_hand_sides: Float64Array
+        matrices: Float64Array,
+        right_hand_sides: Float64Array,
+        maximum_condition: float | None = None,
     ) -> tuple[Float64Array, BoolArray]:
         """
         Solve square systems, skipping the singular ones instead of raising.
@@ -103,13 +105,26 @@ class LinearAlgebra:
             Matrices with shape (..., N, N).
         right_hand_sides : Float64Array
             Right-hand sides with shape (..., N, R).
+        maximum_condition : float | None
+            Largest accepted 2-norm condition number of each matrix after its rows
+            are scaled to unit length, or None to skip only exactly singular
+            matrices. A bound below ``1 / (N * eps)`` also skips the numerically
+            singular ones, whose factorization may otherwise meet an exactly zero
+            pivot even though their determinant rounds to a nonzero value.
 
         Returns
         -------
         tuple[Float64Array, BoolArray]
             Solutions with shape (..., N, R), meaningless where the matrix is
-            singular or not finite, and whether each matrix is regular, (...,).
+            skipped, and whether each matrix is regular, (...,).
+
+        Raises
+        ------
+        ValueError
+            If ``maximum_condition`` is below 1.
         """
+        if maximum_condition is not None and not maximum_condition >= 1.0:
+            raise ValueError("maximum_condition must be at least 1.")
         determinants = np.linalg.slogdet(matrices)
         signs = cast(Float64Array, determinants.sign)
         logarithms = cast(Float64Array, determinants.logabsdet)
@@ -117,6 +132,13 @@ class LinearAlgebra:
         size = cast(int, matrices.shape[-1])
         identity = np.broadcast_to(np.eye(size), matrices.shape)
         safe = np.where(is_regular[..., np.newaxis, np.newaxis], matrices, identity)
+        if maximum_condition is not None:
+            rows = safe / np.linalg.norm(safe, axis=-1, keepdims=True)
+            values = np.linalg.svd(rows, compute_uv=False)
+            is_regular &= np.greater_equal(
+                values[..., -1] * maximum_condition, values[..., 0]
+            )
+            safe = np.where(is_regular[..., np.newaxis, np.newaxis], safe, identity)
         solutions = np.linalg.solve(safe, right_hand_sides)
         return (solutions, is_regular)
 

@@ -26,6 +26,9 @@ _QUADRATIC = [(2, 0, 0), (1, 1, 0), (1, 0, 1), (0, 2, 0), (0, 1, 1), (0, 0, 2)]
 _LINEAR = [(1, 0, 0), (0, 1, 0), (0, 0, 1), (0, 0, 0)]
 _MONOMIALS = _CUBIC + _QUADRATIC + _LINEAR
 _INDEX = {exponents: index for index, exponents in enumerate(_MONOMIALS)}
+# The cubic block is eliminated only while it stays numerically regular; beyond
+# this bound the action matrix carries no information about the solutions.
+_MAXIMUM_ELIMINATION_CONDITION = 1.0 / (10 * float(np.finfo(np.float64).eps))
 _LOW = _QUADRATIC + _LINEAR
 _LOW_INDEX = {exponents: index for index, exponents in enumerate(_LOW)}
 
@@ -148,10 +151,13 @@ class FivePointPolynomials:
         Returns
         -------
         tuple[Float64Array, BoolArray]
-            The matrices, and whether the cubic block could be eliminated, (B,).
+            The matrices, and whether the cubic block is numerically regular so
+            that it could be eliminated, (B,).
         """
         reductions, is_solvable = LinearAlgebra.regular_solve(
-            coefficients[..., :10], coefficients[..., 10:]
+            coefficients[..., :10],
+            coefficients[..., 10:],
+            maximum_condition=_MAXIMUM_ELIMINATION_CONDITION,
         )
         actions = np.zeros_like(reductions)
         actions[:, :6] = -reductions[:, _REDUCED_ROWS]

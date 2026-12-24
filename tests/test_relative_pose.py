@@ -430,9 +430,11 @@ def test_five_point_retries_a_singular_inverse_iteration(
     calls: list[int] = []
 
     def singular_once(
-        matrices: Float64Array, right_hand_sides: Float64Array
+        matrices: Float64Array,
+        right_hand_sides: Float64Array,
+        maximum_condition: float | None = None,
     ) -> tuple[Float64Array, BoolArray]:
-        solutions, is_regular = solve(matrices, right_hand_sides)
+        solutions, is_regular = solve(matrices, right_hand_sides, maximum_condition)
         if right_hand_sides.shape[-1] == 1:
             calls.append(len(calls))
             if len(calls) % 2 == 1:
@@ -441,3 +443,28 @@ def test_five_point_retries_a_singular_inverse_iteration(
 
     monkeypatch.setattr(LinearAlgebra, "regular_solve", staticmethod(singular_once))
     assert np.max(true_pose_errors(samples, truth)) < 1e-4
+
+
+def test_five_point_skips_samples_without_baseline() -> None:
+    # Identical rays in both images: every essential matrix of a pure rotation
+    # fits, so the polynomial system degenerates and no pose may come back. The
+    # first sample once broke the factorization inside numpy.linalg.solve on macOS
+    # Accelerate although its determinant rounded to a nonzero value.
+    rays = np.array(
+        [
+            [
+                [-0.09062244304587844, -0.26743924263514485, 0.9593038227356007],
+                [-0.0016613619932947547, -0.3494103069653321, 0.9369683437890096],
+                [0.13061830838581978, -0.007049115063754716, 0.991407669675419],
+                [-0.5286386708042465, 0.23195668263812239, 0.8165398049757507],
+                [0.05311028284122927, -0.29498621821038257, 0.9540243335064683],
+            ]
+        ]
+    )
+    generator = np.random.default_rng(24)
+    rays = np.concatenate(
+        [rays, unit(generator.normal(size=(64, 5, 3)) + np.array([0.0, 0.0, 4.0]))]
+    )
+    samples = np.concatenate([rays, rays], axis=-1)
+    poses = FivePointRelativePoseSolver().solve_minimal(samples)
+    assert poses.shape == (0, 12)
