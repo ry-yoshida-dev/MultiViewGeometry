@@ -28,22 +28,6 @@ class SimilarityMethod(Enum):
     MAHALANOBIS = "mahalanobis"
     CLOSED_FORM = "closed_form"
 
-    @property
-    def is_iterative(self) -> bool:
-        """
-        Whether the estimator refines its solution in several steps.
-
-        Returns
-        -------
-        bool
-            ``True`` only for the Mahalanobis estimator.
-        """
-        match self:
-            case SimilarityMethod.MAHALANOBIS:
-                return True
-            case SimilarityMethod.CLOSED_FORM:
-                return False
-
     def build(self) -> SimilarityEstimator:
         """
         Return the estimator with its default settings.

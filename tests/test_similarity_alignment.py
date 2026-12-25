@@ -301,8 +301,6 @@ def test_method_builds_its_solver() -> None:
     assert isinstance(
         SimilarityMethod.CLOSED_FORM.build(), ClosedFormSimilarityEstimator
     )
-    assert SimilarityMethod.MAHALANOBIS.is_iterative
-    assert not SimilarityMethod.CLOSED_FORM.is_iterative
 
 
 def test_invalid_settings_raise() -> None:

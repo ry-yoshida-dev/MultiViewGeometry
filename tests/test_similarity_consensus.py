@@ -60,8 +60,6 @@ def test_euclidean_residual_and_prosac_sampling() -> None:
     )
     result = SimilarityAligner(robust=parameters).align(correspondences)
     assert not np.any(result.is_inlier & is_outlier)
-    assert AlignmentDistance.MAHALANOBIS.is_scale_free
-    assert not AlignmentDistance.EUCLIDEAN.is_scale_free
     assert not ConsensusEvaluator.LMEDS.is_threshold_used
 
 

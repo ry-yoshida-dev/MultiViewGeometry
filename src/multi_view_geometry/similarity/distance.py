@@ -21,19 +21,3 @@ class AlignmentDistance(Enum):
 
     MAHALANOBIS = "mahalanobis"
     EUCLIDEAN = "euclidean"
-
-    @property
-    def is_scale_free(self) -> bool:
-        """
-        Whether the threshold is in standard deviations rather than target units.
-
-        Returns
-        -------
-        bool
-            ``True`` only for the Mahalanobis distance.
-        """
-        match self:
-            case AlignmentDistance.MAHALANOBIS:
-                return True
-            case AlignmentDistance.EUCLIDEAN:
-                return False
