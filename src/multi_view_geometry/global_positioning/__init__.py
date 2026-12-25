@@ -7,6 +7,7 @@ from .constraint_builders import (
 )
 from .constraint_graph import ConstraintGraph
 from .direction_graph import DirectionGraph
+from .direction_ordering import DirectionOrdering
 from .direction_outlier_filter import DirectionOutlierFilter
 from .direction_residual import DirectionResidual
 from .direction_residual_function import DirectionResidualFunction
@@ -47,6 +48,7 @@ __all__ = [
     "ConstraintBuilder",
     "ConstraintGraph",
     "DirectionGraph",
+    "DirectionOrdering",
     "DirectionOutlierFilter",
     "DirectionResidual",
     "DirectionResidualFunction",

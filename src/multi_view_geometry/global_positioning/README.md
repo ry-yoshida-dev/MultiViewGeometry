@@ -4,6 +4,16 @@
 
 Camera centers and points from rotated rays, without relative scales: GLOMAP's joint positioning of cameras and points (Pan et al., 2024), translation averaging of relative directions followed by triangulation, or both, with the residuals of BATA (Zhuang et al., 2018) or LUD (Özyeşil and Singer, 2015).
 
+Directions between cameras can be filtered before positioning, which the positioner does not do itself:
+
+```python
+from multi_view_geometry import GlobalPositioner
+from multi_view_geometry.global_positioning import DirectionOutlierFilter
+
+kept = directions.subset(DirectionOutlierFilter().inlier_mask(directions))
+positions = GlobalPositioner().position(observations, kept)
+```
+
 A result is converged when a tolerance stopped the solver on the measurements left in the solve, rather than its iteration limit, a vanishing trust region, or an inexact linear solve. With outlier rays and without rejection this rarely happens within GLOMAP's 100 steps, since points keep sliding away; with rejection the solve may still stop at the limit while the cost creeps along a flat valley, and the result is then as usable as GLOMAP's.
 
 ## Components
@@ -19,6 +29,7 @@ A result is converged when a tolerance stopped the solver on the measurements le
 | [observation_rays.py](observation_rays.py) | `ObservationRays`: world-frame rays from cameras to points |
 | [relative_directions.py](relative_directions.py) | `RelativeDirections`: world-frame directions between camera centers |
 | [direction_outlier_filter.py](direction_outlier_filter.py) | `DirectionOutlierFilter`: 1DSfM's rejection of inconsistent directions by random 1D projections |
+| [direction_ordering.py](direction_ordering.py) | `DirectionOrdering`: greedy or least absolute deviations order along each axis, with their measured trade-offs |
 | [result.py](result.py) | `GlobalPositions`: centers, points, which of them are determined, components, residual angles, scales, and convergence |
 | [direction_graph.py](direction_graph.py) | `DirectionGraph`: unit directions between nodes, some of them eliminated in each solve, with their incidence |
 | [direction_residual.py](direction_residual.py) | `DirectionResidual`: choice of the BATA or LUD residual |
