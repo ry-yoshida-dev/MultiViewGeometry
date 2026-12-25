@@ -14,9 +14,11 @@ from multi_view_geometry import (
     RotationConstraint,
     ScaleConstraint,
     ScaleEstimator,
+    Similarities,
     Similarity,
     SimilarityAligner,
     SimilarityEstimator,
+    SimilarityGaussNewton,
     SimilarityMethod,
 )
 
@@ -314,6 +316,10 @@ def test_invalid_settings_raise() -> None:
         _ = ClosedFormSimilarityEstimator(degeneracy_tolerance=1.0)
     with pytest.raises(ValueError, match="max_iterations"):
         _ = MahalanobisSimilarityEstimator(max_iterations=-1)
+    with pytest.raises(ValueError, match="decrement_tolerance"):
+        _ = MahalanobisSimilarityEstimator(decrement_tolerance=0.0)
+    with pytest.raises(ValueError, match="condition_limit"):
+        _ = SimilarityGaussNewton(condition_limit=1.0)
     with pytest.raises(ValueError, match="standard_deviations"):
         _ = PointCorrespondences.with_standard_deviations(
             np.zeros((2, 3)), np.zeros((2, 3)), [1.0, 0.0]
@@ -437,6 +443,10 @@ def test_unconverged_re_solves_are_reported() -> None:
         truth,
         1e-7,
     )
+    with pytest.raises(ValueError, match="converge"):
+        _ = MahalanobisSimilarityEstimator(initializer=hurried, max_iterations=1).solve(
+            pairs, AlignmentConstraints()
+        )
     similarities, is_valid, is_converged = hurried.solve_batch(
         np.stack([pairs.source, pairs.source]),
         np.stack([pairs.target, truth.apply(pairs.source)]),
@@ -447,6 +457,69 @@ def test_unconverged_re_solves_are_reported() -> None:
     np.testing.assert_array_equal(is_valid, [True, True])
     np.testing.assert_array_equal(is_converged, [False, True])
     assert_same(similarities.similarity(1), truth)
+
+
+def test_gauss_newton_batch_matches_single_fits() -> None:
+    scenes = [
+        SimilarityScene.generate(
+            8, seed=seed, horizontal_sigma=0.02, vertical_sigma=0.1
+        )
+        for seed in range(40, 44)
+    ]
+    starts = [
+        perturbed(scene.truth, np.full(7, 1e-3 * (index + 1)))
+        for index, scene in enumerate(scenes)
+    ]
+    refined, is_determined, is_converged = SimilarityGaussNewton().refine(
+        np.stack([scene.source for scene in scenes]),
+        np.stack([scene.target for scene in scenes]),
+        np.stack([scene.information for scene in scenes]),
+        Similarities(
+            np.array([start.scale for start in starts]),
+            np.stack([start.rotation for start in starts]),
+            np.stack([start.translation for start in starts]),
+        ),
+        AlignmentConstraints(),
+    )
+    assert bool(is_determined.all())
+    assert bool(is_converged.all())
+    for index, scene in enumerate(scenes):
+        assert_same(
+            refined.similarity(index),
+            MahalanobisSimilarityEstimator().solve(
+                scene.correspondences, AlignmentConstraints()
+            ),
+        )
+
+
+def test_gauss_newton_with_zero_iterations_judges_the_starts() -> None:
+    scene = SimilarityScene.generate(
+        8, seed=45, horizontal_sigma=0.02, vertical_sigma=0.1
+    )
+    optimum = MahalanobisSimilarityEstimator().solve(
+        scene.correspondences, AlignmentConstraints()
+    )
+    away = perturbed(optimum, np.full(7, 1e-4))
+    heights_only = scene.information.copy()
+    heights_only[:, :2, :] = 0.0
+    heights_only[:, :, :2] = 0.0
+    starts = [optimum, away, optimum]
+    refined, is_determined, is_converged = SimilarityGaussNewton(
+        max_iterations=0
+    ).refine(
+        np.stack([scene.source] * 3),
+        np.stack([scene.target] * 3),
+        np.stack([scene.information, scene.information, heights_only]),
+        Similarities(
+            np.array([start.scale for start in starts]),
+            np.stack([start.rotation for start in starts]),
+            np.stack([start.translation for start in starts]),
+        ),
+        AlignmentConstraints(),
+    )
+    np.testing.assert_array_equal(is_determined, [True, True, False])
+    np.testing.assert_array_equal(is_converged, [True, False, False])
+    assert_same(refined.similarity(1), away, 1e-12)
 
 
 def test_result_reports_redundancy_and_variance_factor() -> None:

@@ -5,7 +5,7 @@ from functools import cached_property
 
 import numpy as np
 from array_type import BoolArray, Float64Array
-from rotation import RotationMatrix, RotationVector
+from rotation import RotationMatrices, RotationVectors
 
 from ..linear_algebra import LinearAlgebra
 from .constraints import AlignmentConstraints
@@ -22,16 +22,19 @@ class SimilarityLinearization:
     `AlignmentConstraints`, in this order: the rotation increment ``δ`` applied on
     the left (``R ← exp(δ) R``; three components when free, one angle about the
     vertical axis when constrained to it), the logarithmic scale increment
-    (``s ← s·exp(σ)``), and the translation increment, always present.
+    (``s ← s·exp(σ)``), and the translation increment, always present. Leading
+    axes hold independent groups of pairs, each linearized around its own transform,
+    so a batch of fits shares one evaluation; the equilibrated normal matrix and
+    the covariance are those of one group.
 
     Parameters
     ----------
     jacobians : Float64Array
-        Derivatives of each error by the free parameters, shape (N, 3, P).
+        Derivatives of each error by the free parameters, shape (..., N, 3, P).
     residuals : Float64Array
-        Errors of the pairs, shape (N, 3).
+        Errors of the pairs, shape (..., N, 3).
     information : Float64Array
-        Information matrices of the targets, shape (N, 3, 3).
+        Information matrices of the targets, shape (..., N, 3, 3).
     """
 
     jacobians: Float64Array
@@ -45,37 +48,39 @@ class SimilarityLinearization:
         target: Float64Array,
         information: Float64Array,
         rotation: Float64Array,
-        scale: float,
+        scale: float | Float64Array,
         translation: Float64Array,
         constraints: AlignmentConstraints,
     ) -> SimilarityLinearization:
         """
-        Linearize the errors of pairs around a transform.
+        Linearize the errors of pairs around a transform, or of groups around one each.
 
         Parameters
         ----------
         source : Float64Array
-            Source points, shape (N, 3).
+            Source points, shape (..., N, 3).
         target : Float64Array
-            Target points, shape (N, 3).
+            Target points, shape (..., N, 3).
         information : Float64Array
-            Information matrices of the targets, shape (N, 3, 3).
+            Information matrices of the targets, shape (..., N, 3, 3).
         rotation : Float64Array
-            Rotation matrix of the transform, shape (3, 3).
-        scale : float
-            Scale of the transform.
+            Rotation matrix of the transform of each group, shape (..., 3, 3).
+        scale : float | Float64Array
+            Scale of the transform of each group, shape (...).
         translation : Float64Array
-            Translation of the transform, shape (3,).
+            Translation of the transform of each group, shape (..., 3).
         constraints : AlignmentConstraints
             Which parameters are free.
 
         Returns
         -------
         SimilarityLinearization
-            Jacobians and residuals at the transform.
+            Jacobians and residuals at the transforms.
         """
-        rotated = scale * source @ rotation.T
-        residuals = rotated + translation - target
+        rotated = np.asarray(scale, dtype=np.float64)[..., np.newaxis, np.newaxis] * (
+            source @ np.swapaxes(rotation, -1, -2)
+        )
+        residuals = rotated + translation[..., np.newaxis, :] - target
         return cls(cls.jacobians_at(rotated, constraints), residuals, information)
 
     @staticmethod
@@ -119,51 +124,54 @@ class SimilarityLinearization:
     @staticmethod
     def updated(
         rotation: Float64Array,
-        scale: float,
+        scale: Float64Array,
         translation: Float64Array,
         step: Float64Array,
         constraints: AlignmentConstraints,
-    ) -> tuple[Float64Array, float, Float64Array]:
+    ) -> tuple[Float64Array, Float64Array, Float64Array]:
         """
-        Apply an increment of the free parameters to a transform.
+        Apply an increment of the free parameters to each transform of a batch.
 
         Parameters
         ----------
         rotation : Float64Array
-            Rotation matrix, shape (3, 3).
-        scale : float
-            Scale.
+            Rotation matrices, shape (B, 3, 3).
+        scale : Float64Array
+            Scales, shape (B,).
         translation : Float64Array
-            Translation, shape (3,).
+            Translations, shape (B, 3).
         step : Float64Array
-            Increment in the order of the Jacobian columns, shape (P,).
+            Increments in the order of the Jacobian columns, shape (B, P).
         constraints : AlignmentConstraints
             Which parameters are free.
 
         Returns
         -------
-        tuple[Float64Array, float, Float64Array]
-            The rotation, scale, and translation after the increment.
+        tuple[Float64Array, Float64Array, Float64Array]
+            The rotations, scales, and translations after the increments.
         """
         index = 0
         match constraints.rotation:
             case RotationConstraint.FREE:
-                rotation_vector = step[:3]
+                rotation_vectors = step[:, :3]
                 index = 3
             case RotationConstraint.VERTICAL_AXIS:
-                rotation_vector = constraints.vertical_axis * step[:1]
+                rotation_vectors = step[:, :1] * constraints.vertical_axis
                 index = 1
             case RotationConstraint.FIXED:
-                rotation_vector = np.zeros(3)
-        increment = RotationMatrix.from_rotation(
-            RotationVector(value=rotation_vector)
-        ).value
+                rotation_vectors = np.zeros((len(step), 3))
+        increments = np.asarray(
+            RotationMatrices.from_rotation(
+                RotationVectors(value=rotation_vectors)
+            ).value,
+            dtype=np.float64,
+        )
         match constraints.scale:
             case ScaleConstraint.FREE:
-                scale = scale * float(np.exp(step[index : index + 1]).reshape(()))
+                scale = scale * np.exp(step[:, index])
             case ScaleConstraint.FIXED:
                 pass
-        return increment @ rotation, scale, translation + step[-3:]
+        return increments @ rotation, scale, translation + step[:, -3:]
 
     @cached_property
     def weighted_jacobians(self) -> Float64Array:
@@ -173,9 +181,9 @@ class SimilarityLinearization:
         Returns
         -------
         Float64Array
-            Shape (N, P, 3).
+            Shape (..., N, P, 3).
         """
-        return np.swapaxes(self.jacobians, 1, 2) @ self.information
+        return np.swapaxes(self.jacobians, -1, -2) @ self.information
 
     @cached_property
     def normal(self) -> Float64Array:
@@ -185,9 +193,9 @@ class SimilarityLinearization:
         Returns
         -------
         Float64Array
-            Shape (P, P).
+            Shape (..., P, P).
         """
-        return np.sum(self.weighted_jacobians @ self.jacobians, axis=0)
+        return np.sum(self.weighted_jacobians @ self.jacobians, axis=-3)
 
     @cached_property
     def gradient(self) -> Float64Array:
@@ -197,11 +205,11 @@ class SimilarityLinearization:
         Returns
         -------
         Float64Array
-            Shape (P,).
+            Shape (..., P).
         """
         return np.sum(
-            self.weighted_jacobians @ self.residuals[:, :, np.newaxis], axis=0
-        )[:, 0]
+            self.weighted_jacobians @ self.residuals[..., np.newaxis], axis=-3
+        )[..., 0]
 
     def equilibrated_normal(
         self, condition_limit: float

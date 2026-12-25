@@ -19,7 +19,8 @@ Similarity transforms between point sets, such as a reconstruction and measured 
 | [estimator.py](estimator.py) | `SimilarityEstimator`: interface of estimators from all pairs |
 | [estimators/](estimators/README.md) | Closed-form and Mahalanobis estimators |
 | [method.py](method.py) | `SimilarityMethod`: choice of estimator |
-| [linearization.py](linearization.py) | `SimilarityLinearization`: Jacobians, normal equations, and covariance of the free parameters |
+| [linearization.py](linearization.py) | `SimilarityLinearization`: Jacobians, normal equations, and covariance of the free parameters, for one group of pairs or a batch |
+| [gauss_newton.py](gauss_newton.py) | `SimilarityGaussNewton`: batched Gauss-Newton on the Mahalanobis cost, stopped on the Newton decrement |
 | [solver.py](solver.py) | `SimilaritySolver`: batched minimal and weighted solutions for sample consensus |
 | [correspondence_rows.py](correspondence_rows.py) | `CorrespondenceRows`: layout of point pairs as consensus rows |
 | [distance.py](distance.py) | `AlignmentDistance`: Mahalanobis or Euclidean distance of a pair |
