@@ -5,7 +5,7 @@ from functools import cached_property
 from typing import cast
 
 import numpy as np
-from array_type import Float64Array, IntegerArray
+from array_type import BoolArray, Float64Array, IntegerArray
 from rotation import SpecialOrthogonalMatrix
 
 from ..graph_edges import GraphEdges
@@ -91,3 +91,28 @@ class RelativeRotations:
         first = rotations[self.pairs[:, 0]]
         second = rotations[self.pairs[:, 1]]
         return np.swapaxes(second, -1, -2) @ self.matrices @ first
+
+    def subset(self, is_kept: BoolArray) -> RelativeRotations:
+        """
+        Return the measurements selected by a mask, over the same cameras.
+
+        Parameters
+        ----------
+        is_kept : BoolArray
+            Whether to keep each measurement, (E,).
+
+        Raises
+        ------
+        ValueError
+            If the mask does not have shape (E,).
+        """
+        if is_kept.shape != (len(self.pairs),):
+            raise ValueError(
+                f"Invalid mask: must have shape ({len(self.pairs)},), got shape {is_kept.shape}."
+            )
+        return RelativeRotations(
+            self.pairs[is_kept],
+            self.matrices[is_kept],
+            self.camera_count,
+            self.edge_weights[is_kept],
+        )

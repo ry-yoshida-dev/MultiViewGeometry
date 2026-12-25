@@ -50,7 +50,15 @@ class SpanningTreeRotationInitializer(RotationInitializer):
                 symmetric, root, directed=False
             )
             self._propagate(
-                relative, rotations, order, predecessors, edges, keys, count
+                relative,
+                rotations,
+                symmetric,
+                root,
+                order,
+                predecessors,
+                edges,
+                keys,
+                count,
             )
         return rotations
 
@@ -71,6 +79,8 @@ class SpanningTreeRotationInitializer(RotationInitializer):
     def _propagate(
         relative: RelativeRotations,
         rotations: Float64Array,
+        symmetric: sparse.csr_array,
+        root: int,
         order: IntegerArray,
         predecessors: IntegerArray,
         edges: IntegerArray,
@@ -81,11 +91,9 @@ class SpanningTreeRotationInitializer(RotationInitializer):
         if len(children) == 0:
             return
         parents = predecessors[children]
-        depths = np.zeros(count, dtype=np.int64)
-        child_list = cast(list[int], children.tolist())
-        parent_list = cast(list[int], parents.tolist())
-        for child, parent in zip(child_list, parent_list, strict=True):
-            depths[child] = depths[parent] + 1
+        depths = csgraph.shortest_path(
+            symmetric, directed=False, unweighted=True, indices=root
+        )
         # The measurement of each tree edge, transposed when it points to the parent.
         sorted_keys = np.argsort(keys)
         child_keys = np.minimum(children, parents) * count + np.maximum(
@@ -101,7 +109,7 @@ class SpanningTreeRotationInitializer(RotationInitializer):
             np.swapaxes(matrices, -1, -2),
             matrices,
         )
-        child_depths = depths[children]
+        child_depths = np.asarray(depths, dtype=np.float64)[children].astype(np.int64)
         for depth in range(1, int(child_depths.max()) + 1):
             level = np.flatnonzero(np.equal(child_depths, depth))
             rotations[children[level]] = matrices[level] @ rotations[parents[level]]

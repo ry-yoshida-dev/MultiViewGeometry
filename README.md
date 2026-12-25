@@ -26,6 +26,7 @@ Each choice of algorithm is one enum, with its trade-offs in the member docstrin
 | `HomographyDecompositionMethod` | `FAUGERAS` (Faugeras and Lustman, 1988; singular value decomposition), `MALIS_VARGAS` (Malis and Vargas, 2007; as in COLMAP) | `HomographyDecomposition` |
 | `TriangulationMethod` | `OPTIMAL_ANGULAR` (Lee and Civera, 2019; Gauss-Newton for more rays), `INVERSE_DEPTH_WEIGHTED_MIDPOINT`, `MIDPOINT` | `TriangulationSolver`, `RayTriangulator` |
 | `RotationInitializationMethod` | `CHORDAL` (least squares over all measurements), `SPANNING_TREE` (GLOMAP's start) | `GlobalRotationAverager` |
+| `L1SolverMethod` | `ADMM` (GLOMAP's L1 solver), `IRLS` (reweighted least squares to a tolerance) | `L1SolverMethod.build`, for the `l1_solver` of `RotationAveragingParameters` |
 | `GlobalPositioningMethod` | `JOINT` (GLOMAP; cameras and points together), `BATA` (Zhuang et al., 2018), `LUD` (Özyeşil and Singer, 2015) | `GlobalPositioningMethod.build` |
 | `PositionInitializationMethod` | `LINEAR` (ShapeFit objective by reweighted linear solves), `RANDOM` (GLOMAP's start) | `GlobalPositioningParameters` |
 | `RobustKernelMethod` | `SQUARED`, `HUBER`, `SOFT_L1`, `CAUCHY`, `GEMAN_MCCLURE`, `HALF_NORM` (smooth ℓ½) | `RobustKernelMethod.build`, for the `kernel` of the averaging and positioning parameters |

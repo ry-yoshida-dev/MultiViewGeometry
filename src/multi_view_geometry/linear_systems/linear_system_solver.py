@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import functools
 from abc import ABC, abstractmethod
+from collections.abc import Callable
 
 import scipy.sparse as sparse
 from array_type import Float64Array
@@ -15,7 +17,9 @@ class LinearSystemSolver(ABC):
     The averaging and positioning solvers reduce each step to such a system: a
     graph Laplacian over the cameras, or the camera system left after the points
     are eliminated. Its sparsity stays the same over the steps of one problem,
-    so the analysis of the pattern is done once by :meth:`prepared`.
+    so the analysis of the pattern is done once by :meth:`prepared`, and
+    iterations that solve with one matrix many times, such as ADMM, factorize it
+    once by :meth:`factorized`.
     """
 
     def prepared(
@@ -68,3 +72,24 @@ class LinearSystemSolver(ABC):
         LinearSystemSolution
             The solutions and whether they converged.
         """
+
+    def factorized(
+        self, matrix: sparse.csr_array
+    ) -> Callable[[Float64Array], LinearSystemSolution]:
+        """
+        Return a function that solves ``A X = B`` for right-hand sides given later.
+
+        Direct solvers factorize the matrix once here; the default solves anew
+        for each call.
+
+        Parameters
+        ----------
+        matrix : scipy.sparse.csr_array
+            Symmetric positive definite matrix A with shape (M, M).
+
+        Returns
+        -------
+        Callable[[Float64Array], LinearSystemSolution]
+            Function of right-hand sides with shape (M, R).
+        """
+        return functools.partial(self.solve, matrix)

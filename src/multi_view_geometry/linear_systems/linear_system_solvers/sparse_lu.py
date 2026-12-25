@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import override
 
@@ -66,8 +67,16 @@ class SparseLULinearSystemSolver(LinearSystemSolver):
         right_hand_sides: Float64Array,
         is_inexact: bool = False,
     ) -> LinearSystemSolution:
+        return self.factorized(matrix)(right_hand_sides)
+
+    @override
+    def factorized(
+        self, matrix: sparse.csr_array
+    ) -> Callable[[Float64Array], LinearSystemSolution]:
         if matrix.shape[0] == 0:
-            return LinearSystemSolution(np.zeros_like(right_hand_sides), True, 0)
+            return lambda right_hand_sides: LinearSystemSolution(
+                np.zeros_like(right_hand_sides), True, 0
+            )
         if self.ordering is None:
             factor = sparse_linalg.splu(
                 sparse.csc_array(matrix),
@@ -75,17 +84,22 @@ class SparseLULinearSystemSolver(LinearSystemSolver):
                 diag_pivot_thresh=0.0,
                 options={"SymmetricMode": True},
             )
-            return LinearSystemSolution(
+            return lambda right_hand_sides: LinearSystemSolution(
                 np.asarray(factor.solve(right_hand_sides), dtype=np.float64), True, 0
             )
         order = self.ordering
-        permuted = sparse.csc_array(matrix[order][:, order])
-        factor = sparse_linalg.splu(
-            permuted,
+        permuted_factor = sparse_linalg.splu(
+            sparse.csc_array(matrix[order][:, order]),
             permc_spec="NATURAL",
             diag_pivot_thresh=0.0,
             options={"SymmetricMode": True},
         )
-        solutions = np.empty_like(right_hand_sides)
-        solutions[order] = factor.solve(np.ascontiguousarray(right_hand_sides[order]))
-        return LinearSystemSolution(solutions, True, 0)
+
+        def solve_permuted(right_hand_sides: Float64Array) -> LinearSystemSolution:
+            solutions = np.empty_like(right_hand_sides)
+            solutions[order] = permuted_factor.solve(
+                np.ascontiguousarray(right_hand_sides[order])
+            )
+            return LinearSystemSolution(solutions, True, 0)
+
+        return solve_permuted

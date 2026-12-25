@@ -24,10 +24,13 @@ class ChordalRotationInitializer(RotationInitializer):
     component's smallest camera fixed to the identity, which is linear: the
     columns of all matrices solve one sparse system, the connection Laplacian
     with blocks ``Σ w I`` on the diagonal and ``−w R_ij`` off it, for three
-    right-hand sides. Each solution is then projected to the closest rotation
-    (Martinec and Pajdla, 2007). Every measurement contributes, so a few outliers
-    only perturb the result, where a spanning tree passes them on to whole
-    subtrees.
+    right-hand sides. Each solution is then projected to the closest rotation.
+    This gauge-fixed least-squares form of the chordal relaxation is not the
+    gauge-free solution of Martinec and Pajdla (2007), which takes the three
+    eigenvectors of the connection Laplacian with the smallest eigenvalues;
+    both are exact for exact measurements. Every measurement contributes, so a
+    few outliers only perturb the result, where a spanning tree passes them on
+    to whole subtrees.
 
     Parameters
     ----------

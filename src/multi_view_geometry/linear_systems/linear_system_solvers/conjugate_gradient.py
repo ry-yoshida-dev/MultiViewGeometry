@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import override
 
@@ -84,10 +85,33 @@ class ConjugateGradientLinearSystemSolver(LinearSystemSolver):
         right_hand_sides: Float64Array,
         is_inexact: bool = False,
     ) -> LinearSystemSolution:
-        size = matrix.shape[0]
-        if size == 0:
+        if matrix.shape[0] == 0:
             return LinearSystemSolution(np.zeros_like(right_hand_sides), True, 0)
+        return self._solve(
+            matrix, self.preconditioner(matrix), right_hand_sides, is_inexact
+        )
+
+    @override
+    def factorized(
+        self, matrix: sparse.csr_array
+    ) -> Callable[[Float64Array], LinearSystemSolution]:
+        if matrix.shape[0] == 0:
+            return lambda right_hand_sides: LinearSystemSolution(
+                np.zeros_like(right_hand_sides), True, 0
+            )
         preconditioner = self.preconditioner(matrix)
+        return lambda right_hand_sides: self._solve(
+            matrix, preconditioner, right_hand_sides, False
+        )
+
+    def _solve(
+        self,
+        matrix: sparse.csr_array,
+        preconditioner: sparse.csr_array,
+        right_hand_sides: Float64Array,
+        is_inexact: bool,
+    ) -> LinearSystemSolution:
+        size = matrix.shape[0]
         tolerance = self.forcing_tolerance if is_inexact else self.tolerance
         solutions = np.zeros_like(right_hand_sides)
         is_converged = True

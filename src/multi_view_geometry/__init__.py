@@ -18,6 +18,14 @@ from .homography import (
     HomographySolver,
     PlanarPose,
 )
+from .least_absolute_deviations import (
+    AdmmL1Solver,
+    IrlsL1Solver,
+    L1Problem,
+    L1Solution,
+    L1Solver,
+    L1SolverMethod,
+)
 from .linear_systems import (
     AutomaticLinearSystemSolver,
     ConjugateGradientLinearSystemSolver,
@@ -73,6 +81,7 @@ from .triangulation import (
 from .view_rays import ViewRays
 
 __all__ = [
+    "AdmmL1Solver",
     "AutomaticLinearSystemSolver",
     "CauchyRobustKernel",
     "ConjugateGradientLinearSystemSolver",
@@ -98,6 +107,11 @@ __all__ = [
     "HomographyResidualCalculator",
     "HomographySolver",
     "HuberRobustKernel",
+    "IrlsL1Solver",
+    "L1Problem",
+    "L1Solution",
+    "L1Solver",
+    "L1SolverMethod",
     "LinearSystemMethod",
     "LinearSystemSolution",
     "LinearSystemSolver",

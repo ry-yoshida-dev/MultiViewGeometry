@@ -27,7 +27,9 @@ class RotationAveragingResult:
         Angle in radians of ``R_j^T R_ij R_i`` for each measurement, (E,): how far
         the averaged rotations are from it.
     l1_iterations : int
-        Steps of the L1 stage.
+        Linearizations of the L1 stage.
+    l1_solver_iterations : int
+        Iterations of the L1 solver, summed over the linearizations.
     irls_iterations : int
         Steps of the robust stage.
     is_converged : bool
@@ -39,6 +41,7 @@ class RotationAveragingResult:
     component_indices: IntegerArray
     residual_angles: Float64Array
     l1_iterations: int
+    l1_solver_iterations: int
     irls_iterations: int
     is_converged: bool
 
@@ -53,3 +56,15 @@ class RotationAveragingResult:
         return (
             int(self.component_indices.max()) + 1 if self.component_indices.size else 0
         )
+
+    def inlier_mask(self, max_residual_angle: float) -> BoolArray:
+        """
+        Return whether each measurement agrees with the averaged rotations, (E,).
+
+        Parameters
+        ----------
+        max_residual_angle : float
+            Largest residual angle in radians of an inlier; GLOMAP keeps
+            measurements within 10 degrees between its two averagings.
+        """
+        return np.less_equal(self.residual_angles, max_residual_angle)

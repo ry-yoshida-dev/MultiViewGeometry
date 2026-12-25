@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import override
 
@@ -104,6 +105,12 @@ class AutomaticLinearSystemSolver(LinearSystemSolver):
         is_inexact: bool = False,
     ) -> LinearSystemSolution:
         return self.chosen(matrix).solve(matrix, right_hand_sides, is_inexact)
+
+    @override
+    def factorized(
+        self, matrix: sparse.csr_array
+    ) -> Callable[[Float64Array], LinearSystemSolution]:
+        return self.chosen(matrix).factorized(matrix)
 
     @staticmethod
     def envelope_fraction(matrix: sparse.csr_array) -> float:

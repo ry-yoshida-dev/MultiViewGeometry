@@ -11,6 +11,7 @@ from multi_view_geometry import (
     GlobalRotationAverager,
     HalfNormRobustKernel,
     HuberRobustKernel,
+    L1SolverMethod,
     LinearSystemMethod,
     RelativeRotations,
     RobustKernel,
@@ -92,21 +93,54 @@ def test_spanning_tree_follows_the_heaviest_measurements() -> None:
     assert np.max(rotation_errors(rotations, truth)) < 1e-10
 
 
-def test_spanning_tree_start_breaks_under_outliers_where_chordal_does_not() -> None:
+@pytest.mark.parametrize("initialization", list(RotationInitializationMethod))
+def test_both_starts_reject_a_fifth_of_outliers(
+    initialization: RotationInitializationMethod,
+) -> None:
     truth, relative, _ = _scene(200, ONE_DEGREE, 0.2, seed=3)
-    errors = {
-        method: rotation_errors(
-            GlobalRotationAverager(RotationAveragingParameters(initialization=method))
-            .average(relative)
-            .rotations,
-            truth,
-        )
-        for method in RotationInitializationMethod
-    }
-    chordal = errors[RotationInitializationMethod.CHORDAL]
-    tree = errors[RotationInitializationMethod.SPANNING_TREE]
-    assert np.percentile(chordal, 95) < 3.0 * ONE_DEGREE
-    assert np.percentile(tree, 95) > np.percentile(chordal, 95)
+    result = GlobalRotationAverager(
+        RotationAveragingParameters(initialization=initialization)
+    ).average(relative)
+    errors = rotation_errors(result.rotations, truth)
+    assert np.percentile(errors, 95) < 3.0 * ONE_DEGREE
+    assert np.max(errors) < 5.0 * ONE_DEGREE
+
+
+@pytest.mark.parametrize("method", list(L1SolverMethod))
+def test_large_graphs_with_two_fifths_of_outliers_are_averaged(
+    method: L1SolverMethod,
+) -> None:
+    # Before the L1 stage solved each linearization, 509 of these 2000 cameras
+    # ended more than 10 degrees off.
+    count = 2000 if method is L1SolverMethod.ADMM else 500
+    truth, relative, is_outlier = _scene(count, 2.0 * ONE_DEGREE, 0.4, degree=12)
+    result = GlobalRotationAverager(
+        RotationAveragingParameters(l1_solver=method.build())
+    ).average(relative)
+    errors = rotation_errors(result.rotations, truth)
+    inliers = np.bincount(relative.pairs[~is_outlier].ravel(), minlength=count)
+    outliers = np.bincount(relative.pairs[is_outlier].ravel(), minlength=count)
+    is_failed = errors > 10.0 * ONE_DEGREE
+    assert np.median(errors) < 0.8 * ONE_DEGREE
+    assert np.mean(is_failed) < 0.025
+    # Nearly every failure is a camera with no more inlier than outlier measurements.
+    assert np.sum(is_failed & (inliers > outliers)) <= 0.2 * np.sum(is_failed) + 2
+
+
+def test_a_second_averaging_without_the_flagged_measurements_keeps_the_inliers() -> (
+    None
+):
+    truth, relative, is_outlier = _scene(300, 2.0 * ONE_DEGREE, 0.3, seed=4)
+    first = GlobalRotationAverager().average(relative)
+    is_kept = first.inlier_mask(10.0 * ONE_DEGREE)
+    assert np.mean(is_kept[is_outlier]) < 0.05
+    assert np.mean(is_kept[~is_outlier]) > 0.99
+    second = GlobalRotationAverager().average(relative.subset(is_kept))
+    assert len(second.residual_angles) == int(np.count_nonzero(is_kept))
+    errors = rotation_errors(second.rotations, truth)
+    assert np.percentile(errors, 99) < 3.0 * ONE_DEGREE
+    with pytest.raises(ValueError, match="mask"):
+        _ = relative.subset(is_kept[1:])
 
 
 def test_refinement_improves_on_the_start() -> None:
@@ -184,7 +218,10 @@ def test_kernels_and_solvers_agree_on_clean_data(kernel: RobustKernel) -> None:
     results = [
         GlobalRotationAverager(
             RotationAveragingParameters(
-                kernel=kernel, linear_solver=method.build(), step_tolerance=1e-9
+                kernel=kernel,
+                linear_solver=method.build(),
+                l1_step_tolerance=1e-9,
+                irls_step_tolerance=1e-9,
             )
         ).average(relative)
         for method in LinearSystemMethod
@@ -236,8 +273,8 @@ def test_invalid_measurements_are_rejected() -> None:
     [
         functools.partial(RotationAveragingParameters, l1_iterations=-1),
         functools.partial(RotationAveragingParameters, irls_iterations=-1),
-        functools.partial(RotationAveragingParameters, l1_scale=math.inf),
-        functools.partial(RotationAveragingParameters, step_tolerance=-1.0),
+        functools.partial(RotationAveragingParameters, l1_step_tolerance=math.inf),
+        functools.partial(RotationAveragingParameters, irls_step_tolerance=-1.0),
     ],
 )
 def test_invalid_parameters_are_rejected(

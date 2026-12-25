@@ -49,6 +49,30 @@ def test_every_method_solves_a_grounded_chain(
         assert solution.is_converged
 
 
+@pytest.mark.parametrize("method", list(LinearSystemMethod))
+def test_factorized_solves_match_single_solves(method: LinearSystemMethod) -> None:
+    matrix = _random_graph(300, 6, 2)
+    solver = method.build().prepared(matrix, 1)
+    solve = solver.factorized(matrix)
+    generator = np.random.default_rng(1)
+    for _ in range(2):
+        right_hand_sides = generator.normal(size=(300, 3))
+        np.testing.assert_allclose(
+            solve(right_hand_sides).values,
+            solver.solve(matrix, right_hand_sides).values,
+            rtol=1e-6,
+            atol=1e-8,
+        )
+
+
+def test_factorized_semidefinite_systems_get_least_squares_solutions() -> None:
+    laplacian = _grounded_chain(5)
+    singular = sparse.csr_array(laplacian - sparse.diags_array([1.0, 0, 0, 0, 0]))
+    right_hand_sides = np.array([[1.0], [-1.0], [0.0], [2.0], [-2.0]])
+    solution = DenseCholeskyLinearSystemSolver().factorized(singular)(right_hand_sides)
+    np.testing.assert_allclose(singular @ solution.values, right_hand_sides, atol=1e-10)
+
+
 def test_prepared_sparse_ordering_is_reused_for_new_values() -> None:
     first = _random_graph(300, 6, 0)
     prepared = SparseLULinearSystemSolver().prepared(first, 1)

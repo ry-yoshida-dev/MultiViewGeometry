@@ -17,8 +17,8 @@ class RotationInitializationMethod(Enum):
     Attributes
     ----------
     CHORDAL : RotationInitializationMethod
-        Linear chordal relaxation (Martinec and Pajdla, 2007): least squares over
-        all 3 x 3 matrices, then projection to rotations. Uses every measurement,
+        Linear chordal relaxation: least squares over all 3 x 3 matrices with
+        one camera per component fixed, then projection to rotations. Uses every measurement,
         so outliers are averaged down instead of propagated; one sparse 3N x 3N
         solve. The default: on synthetic graphs with 20% outliers the robust
         refinement from it reaches the inlier noise level, where from a spanning
