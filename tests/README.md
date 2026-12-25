@@ -18,6 +18,7 @@ Pytest suite for the `multi_view_geometry` package. Synthetic scenes cover ordin
 | [multi_view_scenes.py](multi_view_scenes.py) | Many-camera scenes: rotations, camera graphs, relative rotations, positioning scenes, and gauge-free errors |
 | [test_rotation_averaging.py](test_rotation_averaging.py) | Exact recovery, noise, outliers, components, starts, refinement, and validation of rotation averaging |
 | [test_global_positioning.py](test_global_positioning.py) | Exact recovery, noise, outlier rays and directions, degenerate and disconnected scenes, short tracks, the solver, and validation of each positioning method |
+| [test_rigid_body_finder.py](test_rigid_body_finder.py) | Rigid bodies from triangles, quadrilaterals, and shared nodes, and degenerate configurations |
 | [test_graph_edges.py](test_graph_edges.py) | Components and adjacency of graphs, and the linear solvers |
 | [test_robust_kernel.py](test_robust_kernel.py) | Costs and weights of the robust kernels |
 | [test_weighted_refinement.py](test_weighted_refinement.py) | Settings, weight validation, and warm starts of the refinement |

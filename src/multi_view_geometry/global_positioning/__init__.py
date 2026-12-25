@@ -34,6 +34,9 @@ from .positioning_measurements import PositioningMeasurements
 from .positions_assembler import PositionsAssembler
 from .relative_directions import RelativeDirections
 from .result import GlobalPositions
+from .rigid_bodies import RigidBodies
+from .rigid_body_finder import RigidBodyFinder
+from .rigid_components import RigidComponents
 from .schur_pattern import SchurPattern
 
 __all__ = [
@@ -66,6 +69,9 @@ __all__ = [
     "PositionsAssembler",
     "RandomPositionInitializer",
     "RelativeDirections",
+    "RigidBodies",
+    "RigidBodyFinder",
+    "RigidComponents",
     "SchurPattern",
     "WarmStartPositionInitializer",
 ]

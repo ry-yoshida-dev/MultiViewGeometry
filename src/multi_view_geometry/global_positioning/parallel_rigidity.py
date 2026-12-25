@@ -1,15 +1,20 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import numpy as np
+import scipy.sparse as sparse
 from array_type import BoolArray, Float64Array, IntegerArray
 from scipy.linalg import solve_triangular
 from scipy.linalg.lapack import dpstrf
+from scipy.sparse.csgraph import connected_components
 
 from ..linear_algebra import LinearAlgebra
+from .body_constraints import BodyConstraints
 from .direction_graph import DirectionGraph
-from .schur_pattern import SchurPattern
+from .direction_spread import DirectionSpread
+from .rigid_body_finder import RigidBodyFinder
+from .rigid_components import RigidComponents
 
 
 @dataclass(frozen=True)
@@ -28,74 +33,90 @@ class ParallelRigidity:
     ``ExtractMaximallyParallelRigidSubgraph``).
 
     The test runs on the solved configuration, with the directions it
-    realizes, so that every flex is an exact null vector of the matrix of the
-    constraints ``(I − u u^T)(x_b − x_a) = 0``. The eliminated nodes, the
-    points, are removed by their Schur complement; in each connected component
-    the smallest kept node is fixed, and with it one neighbor along their
-    direction, which removes translation and scale. A pivoted Cholesky
-    factorization of the reduced matrix, Jacobi-scaled, reveals its rank and
-    null space exactly to rounding: unlike the eigenvalues, which on a chain
-    of n cameras fall as ``n⁻⁴`` and reach 1e-12 at 2000 cameras, its pivots
-    stay of order one on rigid graphs. The kept nodes that no null vector moves
-    form the rigid component of the fixed node; the rest is examined again on
-    its own, until every kept node belongs to a component or a round limit is
-    reached, after which every remaining kept node is a component of its own,
-    as for cameras on a line, which only ever split into pairs.
+    realizes, in two stages.
 
-    The reduced matrix is factorized densely, so the analysis is skipped above
-    a number of kept nodes.
+    1. Points whose realized rays spread by less than the minimum angle of
+       point determination are left out: they fix nothing across their rays,
+       and leaving out measurements can only split components, never join
+       them. A point escaped far along an outlier ray is one.
+    2. Local rules (``RigidBodyFinder``) merge the nodes into rigid bodies, each
+       decision involving at most four nodes: a triangle strip of thousands of
+       nearly collinear cameras, whose reduced matrix has pivots falling as
+       ``n⁻⁴`` (1e-11 at 2000 cameras, below a rounding-level threshold),
+       becomes one body without any global factorization.
+
+    Whatever the rules leave apart is decided numerically on the bodies'
+    motions (``BodyConstraints``): in each connected component one body, or one
+    free node and its distance to a neighbor, is fixed, the free points are
+    eliminated exactly, and a pivoted Cholesky factorization of the Jacobi-
+    scaled matrix gives its null space. The groups that no null vector moves
+    form the rigid component of the fixed one; the rest is examined again on
+    its own, until every group belongs to a component or a round limit is
+    reached, after which every remaining group is a component of its own.
+    With more unknowns than the size limit, each body is a component of its
+    own, which may split rigid groups but never joins flexible ones.
 
     Parameters
     ----------
-    max_kept_count : int, default 2000
-        Largest number of kept nodes analysed: the dense matrix of 2000 takes
-        290 MB and its factorization about half a second.
+    bodies : RigidBodyFinder, default RigidBodyFinder()
+        Local rules of the first stage.
+    max_dense_size : int, default 6000
+        Largest number of unknowns of the numerical stage, four per body and
+        three per free camera: the dense matrix of 6000 takes 290 MB and its
+        factorization about half a second.
     tolerance : float, default 1e-6
-        Largest displacement of a node in a null vector of unit largest entry
+        Largest displacement of a group in a null vector of unit largest entry
         for it to count as unmoved.
+    pivot_tolerance : float, default 1e-10
+        Smallest pivot of the Jacobi-scaled matrix, whose diagonal is one,
+        that counts as nonzero. An exact flex leaves a pivot at the rounding
+        level, near 1e-13 for a few thousand unknowns; a larger threshold can
+        only call an ill-conditioned rigid structure flexible, which splits it.
     max_rounds : int, default 20
         Largest number of factorizations.
 
     Raises
     ------
     ValueError
-        If the count is negative, the tolerance not in (0, 1), or the round
-        limit not positive.
+        If the size is negative, a tolerance not in (0, 1), or the round limit
+        not positive.
     """
 
-    max_kept_count: int = 2000
+    bodies: RigidBodyFinder = field(default_factory=RigidBodyFinder)
+    max_dense_size: int = 6000
     tolerance: float = 1e-6
+    pivot_tolerance: float = 1e-10
     max_rounds: int = 20
 
     def __post_init__(self) -> None:
         """Validate the settings."""
-        if self.max_kept_count < 0:
+        if self.max_dense_size < 0:
             raise ValueError(
-                f"Invalid max_kept_count: must not be negative, got {self.max_kept_count}."
+                f"Invalid max_dense_size: must not be negative, got {self.max_dense_size}."
             )
-        if not 0.0 < self.tolerance < 1.0:
-            raise ValueError(
-                f"Invalid tolerance: must lie in (0, 1), got {self.tolerance}."
-            )
+        for name, value in (
+            ("tolerance", self.tolerance),
+            ("pivot_tolerance", self.pivot_tolerance),
+        ):
+            if not 0.0 < value < 1.0:
+                raise ValueError(f"Invalid {name}: must lie in (0, 1), got {value}.")
         if self.max_rounds < 1:
             raise ValueError(
                 f"Invalid max_rounds: must be positive, got {self.max_rounds}."
             )
 
-    def is_analysed(self, graph: DirectionGraph) -> bool:
-        """Whether the graph is small enough to be analysed."""
-        return graph.kept_count <= self.max_kept_count
-
     def components(
-        self, graph: DirectionGraph, positions: Float64Array
-    ) -> IntegerArray:
+        self,
+        graph: DirectionGraph,
+        positions: Float64Array,
+        minimum_spread_angle: float,
+    ) -> RigidComponents:
         """
-        Return the parallel rigid component of each kept node, (K,).
+        Return the parallel rigid component of each kept node.
 
         Components are numbered 0, 1, ... in the order of their smallest node;
-        kept nodes without measurements to positioned nodes get -1. A node alone
-        in its component is not fixed by its directions. Graphs too large to be
-        analysed get their connected components.
+        kept nodes without usable measurements get -1. A node alone in its
+        component is not fixed by its directions.
 
         Parameters
         ----------
@@ -103,129 +124,190 @@ class ParallelRigidity:
             The measurements.
         positions : Float64Array
             Solved positions of all nodes, (node_count, 3).
+        minimum_spread_angle : float
+            Smallest spread in radians of a point's realized rays for it to
+            take part.
         """
         kept_count = graph.kept_count
-        is_finite = np.all(np.isfinite(positions), axis=1)
-        is_usable = is_finite[graph.sources] & is_finite[graph.targets]
-        if not self.is_analysed(graph):
-            return self._renumbered(
-                self._subgraph(graph, is_usable).edges.component_indices[:kept_count]
-            )
+        differences = positions[graph.targets] - positions[graph.sources]
+        lengths = LinearAlgebra.norms(differences)
+        is_usable = np.isfinite(lengths) & (lengths > 0.0)
+        units = differences / np.where(is_usable, lengths, 1.0)[:, np.newaxis]
+        is_point = graph.targets >= kept_count
+        is_point_ray = is_usable & is_point
+        spreads = DirectionSpread.angles(
+            graph.targets[is_point_ray], units[is_point_ray], graph.node_count
+        )
+        is_usable &= ~is_point | (spreads[graph.targets] >= minimum_spread_angle)
+        edges = np.flatnonzero(is_usable)
+        sources, targets = graph.sources[edges], graph.targets[edges]
+        bodies = self.bodies.find(graph.node_count, sources, targets, units[edges])
+        constraints = BodyConstraints.from_bodies(
+            bodies, positions, kept_count, sources, targets, units[edges]
+        )
+        is_exact = int(constraints.variable_sizes.sum()) <= self.max_dense_size
+        if is_exact:
+            group_labels = self._group_labels(constraints, minimum_spread_angle)
+        else:
+            group_labels = np.arange(constraints.group_count)
+        groups = constraints.node_groups[:kept_count]
         labels = np.full(kept_count, -1, dtype=np.int64)
-        is_remaining = np.zeros(kept_count, dtype=np.bool_)
-        is_remaining[graph.sources[is_usable]] = True
-        targets = graph.targets[is_usable]
-        is_remaining[targets[targets < kept_count]] = True
+        labels[groups >= 0] = group_labels[groups[groups >= 0]]
+        return RigidComponents(self._renumbered(labels), is_exact)
+
+    def _group_labels(
+        self, constraints: BodyConstraints, minimum_spread_angle: float
+    ) -> IntegerArray:
+        # The component of each group, by rounds of rigidity with roots.
+        group_count = constraints.group_count
+        labels = np.full(group_count, -1, dtype=np.int64)
+        is_remaining = np.ones(group_count, dtype=np.bool_)
         count = 0
         for _ in range(self.max_rounds):
             if not np.any(is_remaining):
                 break
-            is_kept_edge = is_usable & is_remaining[graph.sources]
-            is_kept_edge &= (graph.targets >= kept_count) | is_remaining[
-                np.minimum(graph.targets, kept_count - 1)
-            ]
-            subgraph = self._subgraph(graph, is_kept_edge)
-            is_rigid = self._rigid_with_roots(subgraph, positions)
-            is_alone = is_remaining & np.equal(subgraph.edges.degrees[:kept_count], 0)
-            components = subgraph.edges.component_indices[:kept_count]
-            is_assigned = is_remaining & is_rigid & ~is_alone
-            assigned = np.unique(components[is_assigned])
-            mapping = np.full(int(components.max(initial=-1)) + 1, -1, dtype=np.int64)
-            mapping[assigned] = count + np.arange(len(assigned))
-            labels[is_assigned] = mapping[components[is_assigned]]
+            is_assigned, keys = self._rigid_with_roots(
+                constraints, is_remaining, minimum_spread_angle
+            )
+            assigned, inverse = np.unique(keys[is_assigned], return_inverse=True)
+            labels[is_assigned] = count + inverse
             count += len(assigned)
-            alone = np.flatnonzero(is_alone)
-            labels[alone] = count + np.arange(len(alone))
-            count += len(alone)
-            is_remaining &= ~(is_assigned | is_alone)
+            is_remaining &= ~is_assigned
         remaining = np.flatnonzero(is_remaining)
         labels[remaining] = count + np.arange(len(remaining))
-        return self._renumbered(labels)
-
-    @staticmethod
-    def _subgraph(graph: DirectionGraph, is_kept_edge: BoolArray) -> DirectionGraph:
-        return DirectionGraph(
-            graph.kept_count,
-            graph.node_count,
-            graph.sources[is_kept_edge],
-            graph.targets[is_kept_edge],
-            graph.directions[is_kept_edge],
-            graph.weights[is_kept_edge],
-        )
+        return labels
 
     def _rigid_with_roots(
-        self, graph: DirectionGraph, positions: Float64Array
-    ) -> BoolArray:
-        # The kept nodes that no flex moves relative to their component's root.
-        kept_count = graph.kept_count
-        if graph.count == 0:
-            return np.zeros(kept_count, dtype=np.bool_)
-        differences = positions[graph.targets] - positions[graph.sources]
-        lengths = LinearAlgebra.norms(differences)
-        is_long = lengths > 0.0
-        units = differences / np.where(is_long, lengths, 1.0)[:, np.newaxis]
-        blocks = np.where(
-            is_long[:, np.newaxis, np.newaxis],
-            np.eye(3) - units[:, :, np.newaxis] * units[:, np.newaxis, :],
-            0.0,
+        self,
+        constraints: BodyConstraints,
+        is_remaining: BoolArray,
+        minimum_spread_angle: float,
+    ) -> tuple[BoolArray, IntegerArray]:
+        # The remaining groups that no flex moves relative to the root of their
+        # connected component, with a key shared by the groups of one component.
+        term_rows = constraints.term_rows
+        term_groups = constraints.term_groups
+        term_points = constraints.term_points
+        is_group_term = term_groups >= 0
+        is_active = np.ones(constraints.row_count, dtype=np.bool_)
+        np.logical_and.at(
+            is_active,
+            term_rows[is_group_term],
+            is_remaining[term_groups[is_group_term]],
         )
-        is_fixed = graph.fixed_nodes()
-        # A full block on one measurement at each root also fixes the scale.
-        node_components = graph.edges.component_indices
-        roots = np.flatnonzero(is_fixed & (node_components >= 0))
-        root_of = np.full(len(roots), -1, dtype=np.int64)
-        root_of[node_components[roots]] = roots
-        edge_components = node_components[graph.sources]
-        edge_roots = root_of[edge_components]
-        candidates = np.flatnonzero(
-            np.equal(graph.sources, edge_roots) | np.equal(graph.targets, edge_roots)
+        # A point takes part while its active rays still spread.
+        point_terms = np.flatnonzero(~is_group_term & is_active[term_rows])
+        point_spreads = DirectionSpread.angles(
+            term_points[point_terms],
+            constraints.units[term_rows[point_terms]],
+            constraints.point_count,
         )
-        _, first = np.unique(edge_components[candidates], return_index=True)
-        blocks[candidates[first]] = np.eye(3)
-        matrix = self._reduced_matrix(graph, blocks, is_fixed[:kept_count])
-        return ~self._moved(matrix)
+        is_used_point = point_spreads >= minimum_spread_angle
+        np.logical_and.at(
+            is_active,
+            term_rows[~is_group_term],
+            is_used_point[term_points[~is_group_term]],
+        )
+        group_count = constraints.group_count
+        active_terms = np.flatnonzero(is_active[term_rows])
+        vertices = np.where(
+            is_group_term[active_terms],
+            term_groups[active_terms],
+            group_count + term_points[active_terms],
+        )
+        order = np.argsort(term_rows[active_terms], kind="stable")
+        ends = vertices[order].reshape(-1, 2)
+        vertex_count = group_count + constraints.point_count
+        linked = sparse.csr_matrix(
+            (np.ones(len(ends)), (ends[:, 0], ends[:, 1])),
+            shape=(vertex_count, vertex_count),
+        )
+        _, components = connected_components(linked, directed=False)
+        group_components = np.asarray(components[:group_count], dtype=np.int64)
+        has_rows = np.zeros(vertex_count, dtype=np.bool_)
+        has_rows[vertices] = True
+        is_linked = has_rows[:group_count] & is_remaining
+        is_assigned = is_remaining & ~is_linked
+        groups = np.flatnonzero(is_linked)
+        alone_keys = -1 - np.arange(group_count)
+        if len(groups) == 0:
+            return (is_assigned, alone_keys)
+        roots = self._roots(constraints, groups, group_components)
+        is_root = np.zeros(group_count, dtype=np.bool_)
+        is_root[roots] = True
+        is_scale_row = self._scale_rows(constraints, is_active, roots)
+        points = np.flatnonzero(has_rows[group_count:])
+        matrix = constraints.reduced_matrix(is_active, is_scale_row, groups, points)
+        sizes = constraints.variable_sizes[groups]
+        starts = np.concatenate([[0], np.cumsum(sizes)[:-1]])
+        fixed_sizes = np.where(
+            is_root[groups], np.where(groups < constraints.body_count, 4, 3), 0
+        )
+        unknown_groups = np.repeat(np.arange(len(groups)), sizes)
+        is_fixed = (
+            np.arange(len(matrix)) - starts[unknown_groups]
+            < fixed_sizes[unknown_groups]
+        )
+        matrix[is_fixed, :] = 0.0
+        matrix[:, is_fixed] = 0.0
+        matrix[is_fixed, is_fixed] = 1.0
+        is_moved_unknown = self._moved(matrix)
+        is_moved = np.logical_or.reduceat(is_moved_unknown, starts)
+        is_assigned[groups[~is_moved]] = True
+        # Groups alone keep a component of their own.
+        return (is_assigned, np.where(is_linked, group_components, alone_keys))
 
     @staticmethod
-    def _reduced_matrix(
-        graph: DirectionGraph, blocks: Float64Array, is_fixed: BoolArray
-    ) -> Float64Array:
-        # The Schur complement over the kept nodes of the block Laplacian, with
-        # pseudo-inverses for points whose rays are parallel.
-        pattern = SchurPattern.from_graph(graph)
-        kept_count = graph.kept_count
-        diagonal = graph.accumulate(blocks)
-        edges = pattern.eliminated_edges
-        local = graph.targets[edges] - kept_count
-        eliminated = diagonal[kept_count:]
-        inverses = (
-            np.asarray(np.linalg.pinv(eliminated, hermitian=True), dtype=np.float64)
-            if len(eliminated)
-            else np.zeros((0, 3, 3))
+    def _roots(
+        constraints: BodyConstraints,
+        groups: IntegerArray,
+        components: IntegerArray,
+    ) -> IntegerArray:
+        # The largest body of each component, or its first free node.
+        body_count = constraints.body_count
+        sizes = np.where(
+            groups < body_count,
+            constraints.body_sizes[np.minimum(groups, body_count - 1)]
+            if body_count
+            else 0,
+            0,
         )
-        products = blocks[edges] @ inverses[local]
-        pair_blocks = -(
-            products[pattern.first_pairs] @ blocks[edges[pattern.second_pairs]]
+        order = np.lexsort((groups, -sizes, components[groups]))
+        ordered = components[groups][order]
+        is_first = np.ones(len(order), dtype=np.bool_)
+        is_first[1:] = np.diff(ordered) != 0
+        return groups[order][is_first]
+
+    @staticmethod
+    def _scale_rows(
+        constraints: BodyConstraints, is_active: BoolArray, roots: IntegerArray
+    ) -> BoolArray:
+        # One active direction at each free root, which fixes the scale.
+        is_scale_row = np.zeros(constraints.row_count, dtype=np.bool_)
+        free_roots = roots[roots >= constraints.body_count]
+        if len(free_roots) == 0:
+            return is_scale_row
+        is_free_root = np.zeros(constraints.group_count, dtype=np.bool_)
+        is_free_root[free_roots] = True
+        term_groups = constraints.term_groups
+        candidates = np.flatnonzero(
+            (term_groups >= 0)
+            & is_free_root[np.maximum(term_groups, 0)]
+            & is_active[constraints.term_rows]
         )
-        return np.asarray(
-            pattern.assemble(
-                diagonal[:kept_count],
-                -blocks[pattern.kept_edges],
-                pair_blocks,
-                is_fixed,
-            ).toarray(),
-            dtype=np.float64,
-        )
+        _, first = np.unique(term_groups[candidates], return_index=True)
+        is_scale_row[constraints.term_rows[candidates[first]]] = True
+        return is_scale_row
 
     def _moved(self, matrix: Float64Array) -> BoolArray:
-        # Whether each node moves in some null vector of the reduced matrix.
+        # Whether each unknown moves in some null vector of the matrix.
         size = len(matrix)
         scales = np.sqrt(np.maximum(np.diagonal(matrix), 0.0))
         scales = np.where(scales > 0.0, scales, 1.0)
         normalized = matrix / (scales[:, np.newaxis] * scales[np.newaxis, :])
-        factor, pivots, rank, _ = dpstrf(normalized, lower=0, tol=-1.0)
-        nodes = size // 3
+        factor, pivots, rank, _ = dpstrf(normalized, lower=0, tol=self.pivot_tolerance)
         if rank >= size:
-            return np.zeros(nodes, dtype=np.bool_)
+            return np.zeros(size, dtype=np.bool_)
         order = np.asarray(pivots, dtype=np.int64) - 1
         upper = np.triu(np.asarray(factor, dtype=np.float64))
         leading = upper[:rank, :rank]
@@ -237,8 +319,7 @@ class ParallelRigidity:
         null[order[rank:]] = np.eye(size - rank)
         null /= scales[:, np.newaxis]
         null /= np.max(np.abs(null), axis=0, keepdims=True)
-        displacements = np.max(np.abs(null), axis=1).reshape(nodes, 3).max(axis=1)
-        return displacements > self.tolerance
+        return np.max(np.abs(null), axis=1) > self.tolerance
 
     @staticmethod
     def _renumbered(labels: IntegerArray) -> IntegerArray:

@@ -16,6 +16,7 @@ from .parameters import GlobalPositioningParameters
 from .positions_assembler import PositionsAssembler
 from .relative_directions import RelativeDirections
 from .result import GlobalPositions
+from .rigid_components import RigidComponents
 
 
 @dataclass(frozen=True)
@@ -103,7 +104,10 @@ class GlobalPositioner:
         camera_count = observations.camera_count
         centers = solution.positions[:camera_count]
         rigidity = parameters.rigidity
-        camera_components = rigidity.components(graph, solution.positions)
+        rigid_components = rigidity.components(
+            graph, solution.positions, parameters.minimum_spread_angle
+        )
+        camera_components = rigid_components.labels
         is_solved_point = constraints.point_nodes >= 0
         points = np.full((observations.point_count, 3), np.nan)
         points[is_solved_point] = solution.positions[
@@ -147,7 +151,7 @@ class GlobalPositioner:
             centers,
             points,
             is_point_determined,
-            camera_components,
+            rigid_components,
             point_components,
         )
 
@@ -174,9 +178,10 @@ class GlobalPositioner:
         centers: Float64Array,
         points: Float64Array,
         is_point_determined: BoolArray,
-        camera_components: IntegerArray,
+        rigid_components: RigidComponents,
         point_components: IntegerArray,
     ) -> GlobalPositions:
+        camera_components = rigid_components.labels
         gauged_centers, gauged_points, factors = assembler.gauge(
             centers, points, camera_components, point_components
         )
@@ -208,7 +213,7 @@ class GlobalPositioner:
             & self._is_in_group(camera_components),
             is_point_determined=is_point_determined,
             camera_component_indices=camera_components,
-            is_rigidity_checked=self.parameters.rigidity.is_analysed(graph),
+            is_rigidity_checked=rigid_components.is_exact,
             observation_residual_angles=observation_angles,
             observation_scales=self._edge_values(
                 edge_scales, constraints.observation_edges

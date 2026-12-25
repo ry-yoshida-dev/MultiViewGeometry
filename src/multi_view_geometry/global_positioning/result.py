@@ -36,8 +36,10 @@ class GlobalPositions:
         Parallel rigid component of each camera, -1 for none, (N,): cameras
         whose relative positions the measurements fix, each with its own gauge.
     is_rigidity_checked : bool
-        Whether the components are parallel rigid components; above the size
-        limit of the analysis they are the connected components.
+        Whether the components are the parallel rigid components; above the
+        size limit of the analysis each rigid body found by local rules is a
+        component of its own, which may split rigid groups but never joins
+        flexible ones.
     observation_residual_angles : Float64Array
         Angle in radians between each observation's ray and its point seen from
         its camera, (O,); NaN where either is not positioned.

@@ -33,6 +33,7 @@ from multi_view_geometry.global_positioning import (
     ParallelRigidity,
     PositionGauge,
 )
+from multi_view_geometry.linear_algebra import LinearAlgebra
 
 from .conftest import add_noise, replace_with_outliers, unit
 from .multi_view_scenes import PositioningScene, positioning_scene, similarity_errors
@@ -700,31 +701,160 @@ def test_camera_groups_sharing_one_point_are_separate_rigid_components() -> None
     assert np.all(result.is_camera_determined)
 
 
-def test_parallel_rigidity_of_chains_lines_and_large_graphs() -> None:
-    generator = np.random.default_rng(22)
-    count = 600
-    positions = np.stack(
-        [np.arange(count, dtype=np.float64), *generator.normal(size=(2, count))], axis=1
+def _strip(count: int, lateral: float, seed: int) -> tuple[np.ndarray, DirectionGraph]:
+    # Cameras along a line with lateral offsets, each joined to the next two.
+    generator = np.random.default_rng(seed)
+    positions = np.column_stack(
+        [
+            np.arange(count, dtype=np.float64),
+            lateral * generator.normal(size=(count, 2)),
+        ]
     )
     pairs = np.array(
         [(i, i + 1) for i in range(count - 1)] + [(i, i + 2) for i in range(count - 2)]
     )
-    chain = DirectionGraph(
-        count,
-        count,
-        pairs[:, 0],
-        pairs[:, 1],
-        unit(positions[pairs[:, 1]] - positions[pairs[:, 0]]),
-        np.ones(len(pairs)),
+    return (
+        positions,
+        DirectionGraph(
+            count,
+            count,
+            pairs[:, 0],
+            pairs[:, 1],
+            unit(positions[pairs[:, 1]] - positions[pairs[:, 0]]),
+            np.ones(len(pairs)),
+        ),
     )
-    # A chain's smallest nonzero eigenvalue falls as n⁻⁴, its pivots do not.
-    np.testing.assert_array_equal(ParallelRigidity().components(chain, positions), 0)
+
+
+def _rigid_labels(
+    graph: DirectionGraph,
+    positions: np.ndarray,
+    rigidity: ParallelRigidity | None = None,
+) -> np.ndarray:
+    analysis = rigidity if rigidity is not None else ParallelRigidity()
+    return analysis.components(graph, positions, math.radians(1.0)).labels
+
+
+@pytest.mark.parametrize("lateral", [1.0, 1e-2, 1e-4, 1e-6])
+def test_long_nearly_collinear_strips_are_one_rigid_component(lateral: float) -> None:
+    # The smallest pivot of the strip's reduced matrix falls as n⁻⁴, to 1e-11 at
+    # 2000 cameras, so a rank decided on it splits the strip at random; local
+    # rules merge it whatever its length.
+    positions, graph = _strip(2000, lateral, 22)
+    np.testing.assert_array_equal(_rigid_labels(graph, positions), 0)
+
+
+def test_parallel_rigidity_of_lines_and_the_size_limit() -> None:
+    positions, graph = _strip(600, 1.0, 22)
     line = positions.copy()
     line[:, 1:] = 0.0
-    labels = ParallelRigidity().components(chain, line)
-    assert len(np.unique(labels)) > count // 3
-    unchecked = ParallelRigidity(max_kept_count=10)
-    assert not unchecked.is_analysed(chain)
-    np.testing.assert_array_equal(unchecked.components(chain, line), 0)
+    assert len(np.unique(_rigid_labels(graph, line))) > 600 // 3
+    limited = ParallelRigidity(max_dense_size=10)
+    components = limited.components(graph, line, math.radians(1.0))
+    assert not components.is_exact
+    np.testing.assert_array_equal(components.labels, np.arange(600))
+    assert limited.components(graph, positions, math.radians(1.0)).is_exact
     with pytest.raises(ValueError, match="tolerance"):
         _ = ParallelRigidity(tolerance=0.0)
+    with pytest.raises(ValueError, match="pivot_tolerance"):
+        _ = ParallelRigidity(pivot_tolerance=1.0)
+    with pytest.raises(ValueError, match="max_dense_size"):
+        _ = ParallelRigidity(max_dense_size=-1)
+
+
+def _linked_blocks(
+    spreads: list[float],
+) -> tuple[np.ndarray, DirectionGraph]:
+    # Two rigid blocks of 10 cameras joined by one direction and by one
+    # two-view track per spread, whose point sees the two cameras at that angle.
+    generator = np.random.default_rng(24)
+    count = 10
+    centers = np.concatenate(
+        [
+            generator.normal(size=(count, 3)),
+            generator.normal(size=(count, 3)) + np.array([10.0, 0.0, 0.0]),
+        ]
+    )
+    block = [(i, j) for i in range(count) for j in range(i + 1, count)]
+    pairs = block + [(i + count, j + count) for i, j in block] + [(0, count)]
+    sources = [pair[0] for pair in pairs]
+    targets = [pair[1] for pair in pairs]
+    points: list[np.ndarray] = []
+    for index, spread in enumerate(spreads):
+        first, second = 1 + index, count + 1 + index
+        ends = centers[[first, second]]
+        middle = np.mean(ends, axis=0, keepdims=True)
+        offset = np.diff(ends, axis=0)
+        baseline = float(np.linalg.norm(offset))
+        across = unit(LinearAlgebra.cross(offset, generator.normal(size=(1, 3))))
+        points.append(middle + across * 0.5 * baseline / math.tan(0.5 * spread))
+        node = 2 * count + index
+        sources += [first, second]
+        targets += [node, node]
+    positions = np.concatenate([centers, *points])
+    source_array, target_array = np.array(sources), np.array(targets)
+    return (
+        positions,
+        DirectionGraph(
+            2 * count,
+            len(positions),
+            source_array,
+            target_array,
+            unit(positions[target_array] - positions[source_array]),
+            np.ones(len(sources)),
+        ),
+    )
+
+
+@pytest.mark.parametrize("spread", [0.5, 1e-1, 1e-2, 1e-4, 1e-6])
+def test_one_two_view_track_leaves_linked_blocks_flexible(spread: float) -> None:
+    # One direction and one track leave the relative scale of the blocks free
+    # at any spread; a pseudo-inverse of the far point's block used to hide
+    # this flex below a spread of 1e-4.
+    positions, graph = _linked_blocks([spread])
+    np.testing.assert_array_equal(_rigid_labels(graph, positions), [0] * 10 + [1] * 10)
+
+
+def test_two_two_view_tracks_join_linked_blocks() -> None:
+    positions, graph = _linked_blocks([0.3, 0.4])
+    np.testing.assert_array_equal(_rigid_labels(graph, positions), 0)
+    # Points whose rays spread by less than the minimum take no part.
+    far_positions, far_graph = _linked_blocks([0.3, 1e-3])
+    np.testing.assert_array_equal(
+        _rigid_labels(far_graph, far_positions), [0] * 10 + [1] * 10
+    )
+
+
+def test_points_with_nearly_parallel_rays_are_left_out_of_rigidity() -> None:
+    # Far points fix nothing across their rays; the near points alone fix the
+    # cameras, which must neither split nor depend on the far ones.
+    generator = np.random.default_rng(23)
+    scene = positioning_scene(30, 300, generator)
+    far = unit(generator.normal(size=(20, 3))) * 1e8
+    points = np.concatenate([scene.points, far])
+    cameras = np.concatenate([scene.camera_indices, np.repeat(np.arange(30), 20)])
+    point_nodes = 30 + np.concatenate(
+        [scene.point_indices, np.tile(np.arange(20), 30) + 300]
+    )
+    positions = np.concatenate([scene.centers, points])
+    graph = DirectionGraph(
+        30,
+        30 + len(points),
+        cameras,
+        point_nodes,
+        unit(positions[point_nodes] - positions[cameras]),
+        np.ones(len(cameras)),
+    )
+    np.testing.assert_array_equal(_rigid_labels(graph, positions), 0)
+    only_far = DirectionGraph(
+        30,
+        30 + len(points),
+        cameras[point_nodes >= 330],
+        point_nodes[point_nodes >= 330],
+        unit(
+            positions[point_nodes[point_nodes >= 330]]
+            - positions[cameras[point_nodes >= 330]]
+        ),
+        np.ones(int(np.sum(point_nodes >= 330))),
+    )
+    np.testing.assert_array_equal(_rigid_labels(only_far, positions), -1)
