@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from functools import cached_property
+from typing import cast
 
 import numpy as np
 from array_type import Float64Array, IntegerArray
@@ -66,15 +68,16 @@ class RelativeRotations:
         object.__setattr__(self, "matrices", matrices)
         object.__setattr__(self, "weights", weights)
 
-    @property
+    @cached_property
     def graph(self) -> GraphEdges:
-        """Return the camera pairs as a graph over the N cameras."""
+        """Return the camera pairs as a graph over the N cameras, built once."""
         return GraphEdges(self.pairs, self.camera_count)
 
     @property
     def edge_weights(self) -> Float64Array:
         """Return the weight of each measurement, ones when none were given, (E,)."""
-        return np.ones(len(self.pairs)) if self.weights is None else self.weights
+        # Validation replaced None by ones.
+        return cast(Float64Array, self.weights)
 
     def residual_matrices(self, rotations: Float64Array) -> Float64Array:
         """

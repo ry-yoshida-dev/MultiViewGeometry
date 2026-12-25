@@ -2,6 +2,7 @@ import numpy as np
 import pytest
 
 from multi_view_geometry import GraphEdges
+from multi_view_geometry.measurement_indices import MeasurementIndices
 
 
 def test_components_are_numbered_by_their_smallest_node() -> None:
@@ -36,3 +37,21 @@ def test_empty_edges_have_no_components() -> None:
 def test_invalid_edges_are_rejected(pairs: list[object], message: str) -> None:
     with pytest.raises(ValueError, match=message):
         _ = GraphEdges(np.asarray(pairs), 4)
+
+
+def test_graph_properties_are_cached_and_read_only() -> None:
+    graph = GraphEdges(np.array([[0, 1], [1, 2], [4, 5]]), 7)
+    assert graph.component_indices is graph.component_indices
+    assert graph.degrees is graph.degrees
+    np.testing.assert_array_equal(graph.component_roots, [0, 4])
+    for array in (graph.degrees, graph.component_indices, graph.component_roots):
+        with pytest.raises(ValueError, match="read-only"):
+            array[0] = 3
+
+
+def test_measurement_indices_are_validated() -> None:
+    np.testing.assert_array_equal(
+        MeasurementIndices.validated([2, 0], "indices", 3), [2, 0]
+    )
+    with pytest.raises(ValueError, match="must lie in"):
+        _ = MeasurementIndices.validated([3], "indices", 3)

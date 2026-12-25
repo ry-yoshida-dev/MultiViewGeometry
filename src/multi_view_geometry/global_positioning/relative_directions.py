@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import cast
 
 import numpy as np
 from array_type import Float64Array, IntegerArray
@@ -66,4 +67,5 @@ class RelativeDirections:
     @property
     def direction_weights(self) -> Float64Array:
         """Return the weight of each measurement, ones when none were given, (E,)."""
-        return np.ones(self.count) if self.weights is None else self.weights
+        # Validation replaced None by ones.
+        return cast(Float64Array, self.weights)

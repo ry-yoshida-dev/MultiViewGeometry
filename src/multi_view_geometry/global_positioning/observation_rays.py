@@ -1,12 +1,13 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import cast
 
 import numpy as np
 from array_type import Float64Array, IntegerArray
 
 from ..directions import Directions
-from ..graph_edges import GraphEdges
+from ..measurement_indices import MeasurementIndices
 from ..measurement_weights import MeasurementWeights
 
 
@@ -58,10 +59,10 @@ class ObservationRays:
         ):
             if count < 0:
                 raise ValueError(f"Invalid {name}: must not be negative, got {count}.")
-        cameras = GraphEdges.indices(
+        cameras = MeasurementIndices.validated(
             self.camera_indices, "camera indices", self.camera_count
         )
-        points = GraphEdges.indices(
+        points = MeasurementIndices.validated(
             self.point_indices, "point indices", self.point_count
         )
         if len(points) != len(cameras):
@@ -89,7 +90,8 @@ class ObservationRays:
     @property
     def observation_weights(self) -> Float64Array:
         """Return the weight of each observation, ones when none were given, (O,)."""
-        return np.ones(self.count) if self.weights is None else self.weights
+        # Validation replaced None by ones.
+        return cast(Float64Array, self.weights)
 
     @property
     def track_lengths(self) -> IntegerArray:

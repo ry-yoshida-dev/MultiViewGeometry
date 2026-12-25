@@ -1,18 +1,22 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from functools import cached_property
 
 import numpy as np
-import numpy.typing as npt
 import scipy.sparse as sparse
 from array_type import Float64Array, IntegerArray
 from scipy.sparse import csgraph
+
+from .measurement_indices import MeasurementIndices
 
 
 @dataclass(frozen=True, eq=False)
 class GraphEdges:
     """
     Undirected edges between numbered nodes, such as the camera pairs of a view graph.
+
+    The degrees and components are computed once, on first use.
 
     Parameters
     ----------
@@ -37,73 +41,35 @@ class GraphEdges:
             raise ValueError(
                 f"Invalid node count: must not be negative, got {self.node_count}."
             )
-        pairs = GraphEdges.indices(self.pairs, "edges", self.node_count, 2)
+        pairs = MeasurementIndices.validated(self.pairs, "edges", self.node_count, 2)
         if np.any(np.equal(pairs[:, 0], pairs[:, 1])):
             raise ValueError("Invalid edges: must join two different nodes.")
         pairs.setflags(write=False)
         object.__setattr__(self, "pairs", pairs)
-
-    @staticmethod
-    def indices(
-        values: npt.ArrayLike, name: str, bound: int, columns: int | None = None
-    ) -> IntegerArray:
-        """
-        Return a validated int64 copy of indices in [0, bound).
-
-        Parameters
-        ----------
-        values : array_like
-            Indices with shape (E,), or (E, columns) when ``columns`` is given.
-            An empty list is accepted for either shape.
-        name : str
-            Name used in error messages.
-        bound : int
-            Exclusive upper bound of the indices.
-        columns : int, optional
-            Required number of columns.
-
-        Raises
-        ------
-        ValueError
-            If the shape differs, a value is not an integer, or an index is out of
-            range.
-        """
-        array = np.asarray(values)
-        shape = (len(array),) if columns is None else (len(array), columns)
-        if array.size == 0:
-            return np.zeros(shape if array.ndim > 0 else (0,), dtype=np.int64)
-        if array.shape != shape or array.ndim != (1 if columns is None else 2):
-            expected = "(E,)" if columns is None else f"(E, {columns})"
-            raise ValueError(
-                f"Invalid {name}: must have shape {expected}, got shape {array.shape}."
-            )
-        if not np.issubdtype(array.dtype, np.integer):
-            raise ValueError(f"Invalid {name}: must be integers, got {array.dtype}.")
-        indices = array.astype(np.int64, copy=True)
-        if np.any(indices < 0) or np.any(indices >= bound):
-            raise ValueError(f"Invalid {name}: must lie in [0, {bound}).")
-        return indices
 
     @property
     def count(self) -> int:
         """Return the number of edges E."""
         return len(self.pairs)
 
-    @property
+    @cached_property
     def degrees(self) -> IntegerArray:
-        """Return the number of edges at each node, shape (N,)."""
-        return np.bincount(self.pairs.ravel(), minlength=self.node_count)
+        """Return the number of edges at each node, read-only, shape (N,)."""
+        degrees = np.bincount(self.pairs.ravel(), minlength=self.node_count)
+        degrees.setflags(write=False)
+        return degrees
 
-    @property
+    @cached_property
     def component_indices(self) -> IntegerArray:
         """
-        Return the connected component of each node, with shape (N,).
+        Return the connected component of each node, read-only, with shape (N,).
 
         Components are numbered 0, 1, ... in the order of their smallest node;
         nodes without edges get -1.
         """
         labels = np.full(self.node_count, -1, dtype=np.int64)
         if self.count == 0:
+            labels.setflags(write=False)
             return labels
         _, raw = csgraph.connected_components(self.adjacency(), directed=False)
         is_connected = self.degrees > 0
@@ -113,16 +79,18 @@ class GraphEdges:
         )
         order = np.argsort(np.argsort(first))
         labels[is_connected] = order[inverse]
+        labels.setflags(write=False)
         return labels
 
-    @property
+    @cached_property
     def component_roots(self) -> IntegerArray:
-        """Return the smallest node of each connected component, shape (C,)."""
+        """Return the smallest node of each connected component, read-only, shape (C,)."""
         labels = self.component_indices
         count = int(labels.max()) + 1 if labels.size else 0
         roots = np.full(count, self.node_count, dtype=np.int64)
         nodes = np.flatnonzero(labels >= 0)
         np.minimum.at(roots, labels[nodes], nodes)
+        roots.setflags(write=False)
         return roots
 
     def adjacency(self, weights: Float64Array | None = None) -> sparse.csr_array:

@@ -27,6 +27,7 @@ Ray-based geometry of calibrated cameras: input data, poses, the shared weighted
 | [linear_algebra.py](linear_algebra.py) | `LinearAlgebra`: batched small-matrix kernels, closed-form products, tangent bases, and solves with float64 result types |
 | [robust/](robust/README.md) | Robust kernels of squared residual norms with their weights |
 | [linear_systems/](linear_systems/README.md) | Dense, sparse, and iterative solvers of sparse positive definite systems |
-| [graph_edges.py](graph_edges.py) | `GraphEdges`: validated node pairs with degrees, connected components, and adjacency |
+| [graph_edges.py](graph_edges.py) | `GraphEdges`: validated node pairs with cached degrees, connected components, and adjacency |
+| [measurement_indices.py](measurement_indices.py) | `MeasurementIndices`: validation of the node indices of measurements |
 | [measurement_weights.py](measurement_weights.py) | `MeasurementWeights`: validation of optional positive weights |
 | [py.typed](py.typed) | Marker declaring the package as typed for static analysers |

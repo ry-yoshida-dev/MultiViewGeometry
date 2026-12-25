@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from functools import cached_property
 
 import numpy as np
 from array_type import BoolArray, Float64Array, IntegerArray
@@ -76,9 +77,9 @@ class DirectionGraph:
         """Return the number of measurements E."""
         return len(self.sources)
 
-    @property
+    @cached_property
     def edges(self) -> GraphEdges:
-        """Return the measurements as undirected edges between the nodes."""
+        """Return the measurements as undirected edges between the nodes, built once."""
         return GraphEdges(
             np.stack([self.sources, self.targets], axis=1), self.node_count
         )
