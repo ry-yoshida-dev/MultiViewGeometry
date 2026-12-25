@@ -26,7 +26,9 @@ class SimilaritySolver(Solver[PointCorrespondences, Similarity]):
     contributing as its information allows. Samples whose targets measure fewer
     components than the transform has parameters, or whose points are too close to
     collinear (free rotation) or to a vertical line (rotation about the vertical
-    axis), relative to their size, are screened out before solving.
+    axis), relative to their size, are screened out before solving; samples whose
+    information still leaves the transform free, such as heights alone, give no
+    hypothesis.
 
     Parameters
     ----------

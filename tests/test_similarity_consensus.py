@@ -157,3 +157,32 @@ def test_degenerate_or_too_few_pairs_raise() -> None:
         _ = robust.align(PointCorrespondences.unweighted(line[:2], line[:2]))
     with pytest.raises(ValueError, match="threshold"):
         _ = RobustAlignmentParameters(threshold=0.0)
+
+
+def test_samples_whose_information_leaves_the_transform_free_give_no_hypothesis() -> (
+    None
+):
+    scene = SimilarityScene.generate(7, seed=41)
+    heights_only = np.full((7, 3), np.inf)
+    heights_only[:, 2] = 0.01
+    horizontal = np.full((7, 3), 0.01)
+    horizontal[:5, 2] = np.inf
+    solver = SimilaritySolver()
+    samples = np.stack(
+        [
+            CorrespondenceRows.pack(
+                PointCorrespondences.with_standard_deviations(
+                    scene.source, scene.target, deviations
+                )
+            )
+            for deviations in (heights_only, horizontal)
+        ]
+    )
+    assert bool(np.all(solver.screen_samples(samples)))
+    hypotheses = solver.solve_minimal(samples)
+    assert len(hypotheses) == 1
+    np.testing.assert_allclose(
+        solver.to_model(hypotheses.reshape(-1)).apply(scene.source),
+        scene.target,
+        atol=1e-6,
+    )

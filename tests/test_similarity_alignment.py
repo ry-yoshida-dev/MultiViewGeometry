@@ -263,8 +263,8 @@ def test_mahalanobis_rejects_information_that_leaves_the_transform_free() -> Non
             correspondences, AlignmentConstraints()
         )
     # Known almost only along x on the plane z = -y, rotations about y and z move
-    # every point alike along x: the closed-form start exists, the refinement does
-    # not, whatever the units.
+    # every point alike along x: the information leaves them free, whatever the
+    # units.
     generator = np.random.default_rng(0)
     source = generator.normal(size=(6, 3))
     source[:, 2] = -source[:, 1]
@@ -409,6 +409,20 @@ def test_batch_flags_undetermined_groups() -> None:
     np.testing.assert_array_equal(is_valid, [True, False, False])
     assert np.all(np.isfinite(batch.parameters))
     assert_same(batch.similarity(0), scene.truth)
+
+
+def test_batch_flags_groups_whose_information_leaves_the_transform_free() -> None:
+    scene = SimilarityScene.generate(7, seed=42)
+    heights_only = np.zeros((7, 3, 3))
+    heights_only[:, 2, 2] = 1.0
+    _, is_valid = ClosedFormSimilarityEstimator().solve_batch(
+        np.stack([scene.source, scene.source]),
+        np.stack([scene.target, scene.target]),
+        np.ones((2, 7)),
+        AlignmentConstraints(),
+        np.stack([np.eye(3) - heights_only, np.zeros((7, 3, 3))]),
+    )
+    np.testing.assert_array_equal(is_valid, [False, True])
 
 
 def test_result_reports_redundancy_and_variance_factor() -> None:

@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from functools import cached_property
 
 import numpy as np
-from array_type import Float64Array
+from array_type import BoolArray, Float64Array
 from rotation import RotationMatrix, RotationVector
 
 from ..linear_algebra import LinearAlgebra
@@ -76,23 +76,45 @@ class SimilarityLinearization:
         """
         rotated = scale * source @ rotation.T
         residuals = rotated + translation - target
+        return cls(cls.jacobians_at(rotated, constraints), residuals, information)
+
+    @staticmethod
+    def jacobians_at(
+        rotated: Float64Array, constraints: AlignmentConstraints
+    ) -> Float64Array:
+        """
+        Return the derivatives of the errors of pairs by the free parameters.
+
+        Parameters
+        ----------
+        rotated : Float64Array
+            Source points rotated and scaled by the transform, ``s R xᵢ``, shape
+            (..., 3).
+        constraints : AlignmentConstraints
+            Which parameters are free.
+
+        Returns
+        -------
+        Float64Array
+            Jacobians in the order of the free parameters, shape (..., 3, P).
+        """
         columns: list[Float64Array] = []
         match constraints.rotation:
             case RotationConstraint.FREE:
                 columns.append(-LinearAlgebra.cross_matrices(rotated))
             case RotationConstraint.VERTICAL_AXIS:
                 columns.append(
-                    np.cross(constraints.vertical_axis, rotated)[:, :, np.newaxis]
+                    np.cross(constraints.vertical_axis, rotated)[..., np.newaxis]
                 )
             case RotationConstraint.FIXED:
                 pass
         match constraints.scale:
             case ScaleConstraint.FREE:
-                columns.append(rotated[:, :, np.newaxis])
+                columns.append(rotated[..., np.newaxis])
             case ScaleConstraint.FIXED:
                 pass
-        columns.append(np.broadcast_to(np.eye(3), (len(source), 3, 3)))
-        return cls(np.concatenate(columns, axis=2), residuals, information)
+        columns.append(np.broadcast_to(np.eye(3), (*rotated.shape[:-1], 3, 3)))
+        return np.concatenate(columns, axis=-1)
 
     @staticmethod
     def updated(
@@ -203,15 +225,39 @@ class SimilarityLinearization:
             parameter is unobserved or the condition number exceeds the limit.
         """
         normal = self.normal
-        diagonal = np.diagonal(normal)
-        if not np.all(diagonal > 0.0):
+        if not bool(self.is_determined(normal, condition_limit)):
             return None
-        scaling = 1.0 / np.sqrt(diagonal)
-        equilibrated = scaling[:, np.newaxis] * normal * scaling
+        scaling = 1.0 / np.sqrt(np.diagonal(normal))
+        return scaling, scaling[:, np.newaxis] * normal * scaling
+
+    @staticmethod
+    def is_determined(normals: Float64Array, condition_limit: float) -> BoolArray:
+        """
+        Whether normal matrices determine every parameter after Jacobi equilibration.
+
+        Parameters
+        ----------
+        normals : Float64Array
+            Normal matrices ``Σ Jᵢᵀ Ωᵢ Jᵢ``, shape (..., P, P).
+        condition_limit : float
+            Largest condition number of an equilibrated matrix.
+
+        Returns
+        -------
+        BoolArray
+            ``True`` where every parameter is observed and the condition number of
+            the equilibrated matrix is within the limit, shape (...).
+        """
+        diagonal = np.diagonal(normals, axis1=-2, axis2=-1)
+        is_observed = np.all(diagonal > 0.0, axis=-1)
+        scaling = 1.0 / np.sqrt(np.where(diagonal > 0.0, diagonal, 1.0))
+        equilibrated = (
+            scaling[..., :, np.newaxis] * normals * scaling[..., np.newaxis, :]
+        )
         eigenvalues = np.linalg.eigvalsh(equilibrated)
-        if not eigenvalues[0] * condition_limit > eigenvalues[-1]:
-            return None
-        return scaling, equilibrated
+        return is_observed & (
+            eigenvalues[..., 0] * condition_limit > eigenvalues[..., -1]
+        )
 
     def covariance(self, condition_limit: float = 1e12) -> Float64Array | None:
         """

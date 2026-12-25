@@ -65,8 +65,10 @@ class ClosedFormSimilarityEstimator(SimilarityEstimator):
         Largest change of the filled targets, relative to the spread of the targets,
         at which the re-solves stop.
     condition_limit : float, default 1e12
-        Largest condition number of the equilibrated normal matrix for which the
-        covariance of a fit by this estimator is reported (see `AlignmentResult`).
+        Largest condition number of the Jacobi-equilibrated normal matrix of
+        anisotropic or partial targets for which their information determines the
+        transform, and for which the covariance of a fit by this estimator is
+        reported (see `AlignmentResult`).
 
     Raises
     ------
@@ -142,22 +144,10 @@ class ClosedFormSimilarityEstimator(SimilarityEstimator):
             else correspondences.imputation_matrices[np.newaxis],
         )
         if not bool(is_valid.all()):
-            raise ValueError("the pairs do not determine a transform")
-        similarity = similarities.similarity(0)
-        if not correspondences.is_isotropic:
-            linearization = SimilarityLinearization.at(
-                correspondences.source - np.mean(correspondences.source, axis=0),
-                correspondences.target,
-                correspondences.information,
-                similarity.rotation,
-                similarity.scale,
-                similarity.translation,
-                constraints,
+            raise ValueError(
+                "the pairs or their information do not determine a transform"
             )
-            if linearization.equilibrated_normal(self.condition_limit) is None:
-                raise ValueError(
-                    "the information of the pairs does not determine the transform"
-                )
+        similarity = similarities.similarity(0)
         return similarity
 
     def solve_batch(
@@ -191,7 +181,10 @@ class ClosedFormSimilarityEstimator(SimilarityEstimator):
         -------
         tuple[Similarities, BoolArray]
             The transforms, and whether each group determines its transform, shape
-            (B,). Transforms of undetermined groups are unspecified but finite.
+            (B,): its points span enough of space, and, for anisotropic or partial
+            targets, its information determines every free parameter (see
+            ``condition_limit``). Transforms of undetermined groups are unspecified
+            but finite.
         """
         if imputation_matrices is None:
             return self._solve_complete(source, target, weights, constraints)
@@ -259,7 +252,31 @@ class ClosedFormSimilarityEstimator(SimilarityEstimator):
             filled = updated
             if bool(np.all(change <= tolerance)):
                 break
-        return similarities, is_valid
+        return similarities, is_valid & self._is_determined(
+            similarities, source, weights, measured_fractions, constraints
+        )
+
+    def _is_determined(
+        self,
+        similarities: Similarities,
+        source: Float64Array,
+        weights: Float64Array,
+        measured_fractions: Float64Array,
+        constraints: AlignmentConstraints,
+    ) -> BoolArray:
+        """Whether the information of each group determines its free parameters."""
+        total = np.sum(weights, axis=1, keepdims=True)
+        normalized = weights / np.where(total > 0.0, total, 1.0)
+        centered = source - np.sum(
+            normalized[..., np.newaxis] * source, axis=1, keepdims=True
+        )
+        rotated = similarities.scales[:, np.newaxis, np.newaxis] * (
+            centered @ np.swapaxes(similarities.rotations, 1, 2)
+        )
+        jacobians = SimilarityLinearization.jacobians_at(rotated, constraints)
+        information = weights[..., np.newaxis, np.newaxis] * measured_fractions
+        normals = np.sum(np.swapaxes(jacobians, 2, 3) @ information @ jacobians, axis=1)
+        return SimilarityLinearization.is_determined(normals, self.condition_limit)
 
     @staticmethod
     def _started(
