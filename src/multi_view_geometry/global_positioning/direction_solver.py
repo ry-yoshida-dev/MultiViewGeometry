@@ -214,12 +214,8 @@ class DirectionSolver:
             :, np.newaxis, np.newaxis
         ] * (couplings[:, :, np.newaxis] * couplings[:, np.newaxis, :])
         shifted = (inverse * scale_gradients)[:, np.newaxis] * couplings
-        original = np.zeros((node_count, 3))
-        np.add.at(original, targets, target_gradients)
-        np.subtract.at(original, sources, target_gradients)
-        gradients = np.zeros((node_count, 3))
-        np.add.at(gradients, targets, target_gradients - shifted)
-        np.subtract.at(gradients, sources, target_gradients - shifted)
+        original = graph.scatter(target_gradients)
+        gradients = graph.scatter(target_gradients - shifted)
         solution = laplacian.solve(
             blocks, damping * node_diagonal, -gradients, is_fixed_node, is_inexact=True
         )

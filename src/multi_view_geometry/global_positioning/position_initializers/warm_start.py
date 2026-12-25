@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from typing import override
 
 import numpy as np
+import scipy.sparse as sparse
 from array_type import Float64Array
 
 from ...linear_algebra import LinearAlgebra
@@ -69,21 +70,23 @@ class WarmStartPositionInitializer(PositionInitializer):
             )
             local = graph.targets[is_eliminated] - kept_count
             point_count = graph.node_count - kept_count
-            matrices = np.zeros((point_count, 3, 3))
-            np.add.at(matrices, local, projectors)
-            sides = np.zeros((point_count, 3))
-            np.add.at(
-                sides,
-                local,
-                LinearAlgebra.einsum(
+            scatter = sparse.csr_array(
+                (np.ones(len(local)), (local, np.arange(len(local)))),
+                shape=(point_count, len(local)),
+            )
+            matrices = np.asarray(
+                scatter @ projectors.reshape(-1, 9), dtype=np.float64
+            ).reshape(point_count, 3, 3)
+            sides = np.asarray(
+                scatter
+                @ LinearAlgebra.einsum(
                     "eij,ej->ei", projectors, positions[graph.sources[is_eliminated]]
                 ),
+                dtype=np.float64,
             )
-            is_regular = np.abs(LinearAlgebra.determinants(matrices)) > 1e-12
-            solved = np.linalg.solve(
-                matrices[is_regular], sides[is_regular][:, :, np.newaxis]
-            )[:, :, 0]
-            positions[kept_count:][is_regular] = solved
+            solved, determinants = LinearAlgebra.symmetric_solve(matrices, sides)
+            is_regular = np.abs(determinants) > 1e-12
+            positions[kept_count:][is_regular] = solved[is_regular]
         differences = positions[graph.targets] - positions[graph.sources]
         scales = residual.optimal_scales(
             graph.directions, differences, scale_lower_bound

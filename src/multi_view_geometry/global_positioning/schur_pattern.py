@@ -40,6 +40,12 @@ class SchurPattern:
         Kept node of each block's rows, (B,), sorted with the columns.
     block_columns : IntegerArray
         Kept node of each block's columns, (B,).
+    source_scatter : scipy.sparse.csr_array
+        Sums values of the measurements in ``eliminated_edges`` into their
+        sources, (K, Ee).
+    target_scatter : scipy.sparse.csr_array
+        Sums values of the measurements in ``eliminated_edges`` into their
+        eliminated targets, numbered from 0, (node_count − K, Ee).
     """
 
     kept_count: int
@@ -51,6 +57,8 @@ class SchurPattern:
     starts: IntegerArray
     block_rows: IntegerArray
     block_columns: IntegerArray
+    source_scatter: sparse.csr_array
+    target_scatter: sparse.csr_array
 
     @classmethod
     def from_graph(cls, graph: DirectionGraph) -> SchurPattern:
@@ -95,6 +103,15 @@ class SchurPattern:
         is_block_start[1:] = sorted_keys[1:] != sorted_keys[:-1]
         starts = np.flatnonzero(is_block_start)
         block_keys = sorted_keys[starts]
+        ones = np.ones(size)
+        positions = np.arange(size)
+        source_scatter = sparse.csr_array(
+            (ones, (sources[eliminated_edges], positions)), shape=(count, size)
+        )
+        target_scatter = sparse.csr_array(
+            (ones, (groups - count, positions)),
+            shape=(graph.node_count - count, size),
+        )
         return cls(
             kept_count=count,
             kept_edges=kept_edges,
@@ -105,6 +122,8 @@ class SchurPattern:
             starts=starts,
             block_rows=block_keys // max(count, 1),
             block_columns=block_keys % max(count, 1),
+            source_scatter=source_scatter,
+            target_scatter=target_scatter,
         )
 
     @property

@@ -53,3 +53,17 @@ def test_regular_solve_skips_numerically_singular_systems() -> None:
 def test_regular_solve_rejects_a_condition_bound_below_one() -> None:
     with pytest.raises(ValueError, match="maximum_condition"):
         _ = LinearAlgebra.regular_solve(np.eye(2), np.ones((2, 1)), 0.5)
+
+
+def test_symmetric_inverses_match_numpy() -> None:
+    generator = np.random.default_rng(3)
+    factors = generator.normal(size=(50, 3, 3))
+    matrices = factors @ np.swapaxes(factors, -1, -2) + 0.1 * np.eye(3)
+    inverses, determinants = LinearAlgebra.symmetric_inverses(matrices)
+    np.testing.assert_allclose(inverses, np.linalg.inv(matrices), rtol=1e-9)
+    np.testing.assert_allclose(
+        determinants, LinearAlgebra.determinants(matrices), rtol=1e-9
+    )
+    singular, zero = LinearAlgebra.symmetric_inverses(np.zeros((1, 3, 3)))
+    assert zero[0] == 0.0
+    assert not np.any(np.isfinite(singular))

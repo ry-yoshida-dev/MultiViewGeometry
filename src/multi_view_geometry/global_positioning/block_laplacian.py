@@ -86,14 +86,12 @@ class BlockLaplacian:
         graph, pattern = self.graph, self.pattern
         sources, targets = graph.sources, graph.targets
         kept_count = graph.kept_count
-        diagonal = np.zeros((graph.node_count, 3, 3))
-        np.add.at(diagonal, sources, blocks)
-        np.add.at(diagonal, targets, blocks)
+        diagonal = graph.accumulate(blocks)
         diagonal += shifts[:, np.newaxis, np.newaxis] * np.eye(3)
         diagonal[is_fixed] = np.eye(3)
         sides = right_hand_sides.copy()
         sides[is_fixed] = 0.0
-        eliminated_inverse = np.linalg.inv(diagonal[kept_count:])
+        eliminated_inverse, _ = LinearAlgebra.symmetric_inverses(diagonal[kept_count:])
         edges = pattern.eliminated_edges
         local = targets[edges] - kept_count
         products = blocks[edges] @ eliminated_inverse[local]
@@ -105,7 +103,9 @@ class BlockLaplacian:
         eliminated_terms = LinearAlgebra.einsum(
             "eij,ej->ei", products, eliminated_sides[local]
         )
-        np.add.at(reduced_sides, sources[edges], eliminated_terms)
+        reduced_sides += np.asarray(
+            pattern.source_scatter @ eliminated_terms, dtype=np.float64
+        )
         is_fixed_kept = is_fixed[:kept_count]
         reduced_sides[is_fixed_kept] = 0.0
         matrix = pattern.assemble(
@@ -123,7 +123,9 @@ class BlockLaplacian:
         kept_terms = LinearAlgebra.einsum(
             "eij,ej->ei", blocks[edges], kept_solution[sources[edges]]
         )
-        np.add.at(eliminated_right, local, kept_terms)
+        eliminated_right += np.asarray(
+            pattern.target_scatter @ kept_terms, dtype=np.float64
+        )
         eliminated_solution = LinearAlgebra.einsum(
             "nij,nj->ni", eliminated_inverse, eliminated_right
         )

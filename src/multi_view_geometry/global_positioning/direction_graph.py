@@ -126,6 +126,31 @@ class DirectionGraph:
             (self.node_count, *values.shape[1:])
         )
 
+    @cached_property
+    def endpoint_incidence(self) -> sparse.csr_array:
+        """Return the unsigned incidence of the nodes and measurements, (node_count, E), built once."""
+        return sparse.csr_array(abs(self.incidence))
+
+    def accumulate(self, values: Float64Array) -> Float64Array:
+        """
+        Return per node the sum of the values of the measurements at either end.
+
+        Parameters
+        ----------
+        values : Float64Array
+            Values of the measurements with shape (E, ...).
+
+        Returns
+        -------
+        Float64Array
+            Sums with shape (node_count, ...).
+        """
+        width = int(np.prod(values.shape[1:]))
+        flat = values.reshape(self.count, width)
+        return np.asarray(self.endpoint_incidence @ flat, dtype=np.float64).reshape(
+            (self.node_count, *values.shape[1:])
+        )
+
     @property
     def is_eliminated(self) -> BoolArray:
         """Return whether the target of each measurement is an eliminated node, (E,)."""

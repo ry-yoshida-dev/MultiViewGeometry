@@ -187,6 +187,47 @@ class LinearAlgebra:
         return (solutions, determinants)
 
     @staticmethod
+    def symmetric_inverses(matrices: Float64Array) -> tuple[Float64Array, Float64Array]:
+        """
+        Invert symmetric 3 x 3 matrices in closed form by their adjugates.
+
+        Parameters
+        ----------
+        matrices : Float64Array
+            Symmetric matrices with shape (..., 3, 3).
+
+        Returns
+        -------
+        tuple[Float64Array, Float64Array]
+            Inverses with shape (..., 3, 3), not finite where a determinant is
+            zero, and the determinants, (...,).
+        """
+        a, b, c = matrices[..., 0, 0], matrices[..., 0, 1], matrices[..., 0, 2]
+        d, e, f = matrices[..., 1, 1], matrices[..., 1, 2], matrices[..., 2, 2]
+        adjugate_00 = d * f - e * e
+        adjugate_01 = c * e - b * f
+        adjugate_02 = b * e - c * d
+        adjugate_11 = a * f - c * c
+        adjugate_12 = b * c - a * e
+        adjugate_22 = a * d - b * b
+        determinants = a * adjugate_00 + b * adjugate_01 + c * adjugate_02
+        inverses = np.empty(matrices.shape)
+        with np.errstate(divide="ignore", invalid="ignore"):
+            inverse = 1.0 / determinants
+        for row, column, adjugate in (
+            (0, 0, adjugate_00),
+            (0, 1, adjugate_01),
+            (0, 2, adjugate_02),
+            (1, 1, adjugate_11),
+            (1, 2, adjugate_12),
+            (2, 2, adjugate_22),
+        ):
+            with np.errstate(invalid="ignore"):
+                inverses[..., row, column] = adjugate * inverse
+            inverses[..., column, row] = inverses[..., row, column]
+        return (inverses, determinants)
+
+    @staticmethod
     def orthonormalized(matrices: Float64Array) -> Float64Array:
         """
         Return nearly orthogonal matrices (..., 3, 3) moved closer to orthogonal.

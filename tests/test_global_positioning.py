@@ -477,3 +477,21 @@ def test_the_linear_start_keeps_the_constraint_of_the_measurement_weights() -> N
         differences = positions[pairs[:, 1]] - positions[pairs[:, 0]]
         depth = float(np.sum(weights * np.sum(directions * differences, axis=1)))
         assert math.isclose(depth, float(np.sum(weights)), rel_tol=1e-9)
+
+
+def test_scatter_and_accumulate_sum_over_the_measurement_ends() -> None:
+    generator = np.random.default_rng(16)
+    sources = generator.integers(0, 5, 40)
+    targets = 5 + generator.integers(0, 7, 40)
+    graph = DirectionGraph(
+        5, 12, sources, targets, unit(generator.normal(size=(40, 3))), np.ones(40)
+    )
+    values = generator.normal(size=(40, 3, 3))
+    signed = np.zeros((12, 3, 3))
+    np.add.at(signed, targets, values)
+    np.subtract.at(signed, sources, values)
+    both = np.zeros((12, 3, 3))
+    np.add.at(both, targets, values)
+    np.add.at(both, sources, values)
+    np.testing.assert_allclose(graph.scatter(values), signed, atol=1e-12)
+    np.testing.assert_allclose(graph.accumulate(values), both, atol=1e-12)

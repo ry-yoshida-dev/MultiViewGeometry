@@ -7,7 +7,7 @@ from typing import override
 import numpy as np
 import scipy.sparse as sparse
 import scipy.sparse.linalg as sparse_linalg
-from array_type import Float64Array
+from array_type import Float64Array, IntegerArray
 
 from ...linear_algebra import LinearAlgebra
 from ..linear_system_solution import LinearSystemSolution
@@ -148,30 +148,27 @@ class ConjugateGradientLinearSystemSolver(LinearSystemSolver):
         size = matrix.shape[0]
         block = self.block_size if size % self.block_size == 0 else 1
         count = size // block
-        coordinates = sparse.coo_array(matrix)
-        rows = np.asarray(coordinates.row, dtype=np.int64)
-        columns = np.asarray(coordinates.col, dtype=np.int64)
-        values = np.asarray(coordinates.data, dtype=np.float64)
-        is_inside = np.equal(rows // block, columns // block)
+        blocked = sparse.bsr_array(matrix, blocksize=(block, block))
+        pointers: IntegerArray = np.asarray(blocked.indptr, dtype=np.int64)
+        block_rows = np.repeat(np.arange(count), pointers[1:] - pointers[:-1])
+        is_diagonal = np.equal(np.asarray(blocked.indices, dtype=np.int64), block_rows)
         blocks = np.zeros((count, block, block))
-        np.add.at(
-            blocks,
-            (
-                rows[is_inside] // block,
-                rows[is_inside] % block,
-                columns[is_inside] % block,
-            ),
-            values[is_inside],
-        )
+        blocks[block_rows[is_diagonal]] = np.asarray(blocked.data, dtype=np.float64)[
+            is_diagonal
+        ]
         diagonals = np.diagonal(blocks, axis1=1, axis2=2)
         scales = np.where(diagonals > 0.0, diagonals, 1.0)
         normalized = blocks / np.sqrt(
             scales[:, :, np.newaxis] * scales[:, np.newaxis, :]
         )
-        determinants = LinearAlgebra.determinants(normalized)
+        if block == 3:
+            inverses, determinants = LinearAlgebra.symmetric_inverses(normalized)
+        else:
+            determinants = LinearAlgebra.determinants(normalized)
+            inverses = np.zeros_like(blocks)
+            is_invertible = np.greater(np.abs(determinants), 1e-12)
+            inverses[is_invertible] = np.linalg.inv(normalized[is_invertible])
         is_regular = np.greater(np.abs(determinants), 1e-12)
-        inverses = np.zeros_like(blocks)
-        inverses[is_regular] = np.linalg.inv(normalized[is_regular])
         inverses[~is_regular] = np.eye(block)
         inverses /= np.sqrt(scales[:, :, np.newaxis] * scales[:, np.newaxis, :])
         return sparse.csr_array(
