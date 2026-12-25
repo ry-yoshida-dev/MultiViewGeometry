@@ -24,7 +24,11 @@ class SparseLULinearSystemSolver(LinearSystemSolver):
     computes once per pattern. Exact to rounding. Factors stay sparse on view
     graphs with local connectivity, such as sequences, but fill in on graphs
     where every camera sees cameras all over the scene. SciPy has no sparse
-    Cholesky factorization; a singular matrix raises ``RuntimeError``.
+    Cholesky factorization. Unlike the dense solver, it does not handle
+    matrices that are only positive semidefinite: an exactly zero pivot raises
+    ``RuntimeError``, and a pivot that rounding leaves slightly off zero gives
+    an inaccurate solution without warning, so callers fix the gauge or
+    regularize first, as rotation averaging and global positioning do.
 
     Parameters
     ----------
