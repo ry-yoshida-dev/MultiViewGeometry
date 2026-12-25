@@ -8,8 +8,8 @@ import numpy as np
 from array_type import Float64Array
 
 from ..direction_graph import DirectionGraph
-from ..direction_residual_function import DirectionResidualFunction
 from ..position_initializer import PositionInitializer
+from ..solver.direction_residual_function import DirectionResidualFunction
 
 
 @dataclass(frozen=True)

@@ -6,7 +6,7 @@ from typing import override
 import numpy as np
 from array_type import Float64Array
 
-from ...linear_algebra import LinearAlgebra
+from ....linear_algebra import LinearAlgebra
 from ..direction_residual_function import DirectionResidualFunction
 
 

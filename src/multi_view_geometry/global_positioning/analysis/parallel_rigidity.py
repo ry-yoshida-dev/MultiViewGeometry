@@ -9,9 +9,9 @@ from scipy.linalg import solve_triangular
 from scipy.linalg.lapack import dpstrf
 from scipy.sparse.csgraph import connected_components
 
-from ..linear_algebra import LinearAlgebra
+from ...linear_algebra import LinearAlgebra
+from ..direction_graph import DirectionGraph
 from .body_constraints import BodyConstraints
-from .direction_graph import DirectionGraph
 from .direction_spread import DirectionSpread
 from .rigid_body_finder import RigidBodyFinder
 from .rigid_components import RigidComponents

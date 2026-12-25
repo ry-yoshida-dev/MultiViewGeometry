@@ -5,7 +5,7 @@ from abc import ABC, abstractmethod
 from array_type import Float64Array
 
 from .direction_graph import DirectionGraph
-from .direction_residual_function import DirectionResidualFunction
+from .solver.direction_residual_function import DirectionResidualFunction
 
 
 class PositionInitializer(ABC):

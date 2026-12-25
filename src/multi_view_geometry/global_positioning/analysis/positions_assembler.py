@@ -5,10 +5,10 @@ from dataclasses import dataclass
 import numpy as np
 from array_type import BoolArray, Float64Array, IntegerArray
 
-from ..triangulation import TriangulationAngles
-from .direction_graph import DirectionGraph
+from ...triangulation import TriangulationAngles
+from ..direction_graph import DirectionGraph
+from ..observation_rays import ObservationRays
 from .direction_spread import DirectionSpread
-from .observation_rays import ObservationRays
 from .position_gauge import PositionGauge
 
 

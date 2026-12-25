@@ -8,7 +8,7 @@ import numpy as np
 import scipy.sparse as sparse
 from array_type import Float64Array, IntegerArray
 
-from ..linear_algebra import LinearAlgebra
+from ...linear_algebra import LinearAlgebra
 from .body_growth import BodyGrowth
 from .body_registry import BodyRegistry
 from .rigid_bodies import RigidBodies

@@ -8,10 +8,10 @@ from array_type import BoolArray, Float64Array
 
 from ...linear_algebra import LinearAlgebra
 from ...linear_systems import AutomaticLinearSystemSolver, LinearSystemSolver
-from ..block_laplacian import BlockLaplacian
 from ..direction_graph import DirectionGraph
-from ..direction_residual_function import DirectionResidualFunction
 from ..position_initializer import PositionInitializer
+from ..solver.block_laplacian import BlockLaplacian
+from ..solver.direction_residual_function import DirectionResidualFunction
 
 REGULARIZATION = 1e-10
 """

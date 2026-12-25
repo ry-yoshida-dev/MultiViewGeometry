@@ -6,7 +6,7 @@ import numpy as np
 import scipy.sparse as sparse
 from array_type import BoolArray, Float64Array, IntegerArray
 
-from .direction_graph import DirectionGraph
+from ..direction_graph import DirectionGraph
 
 
 @dataclass(frozen=True, eq=False)

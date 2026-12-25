@@ -5,9 +5,9 @@ from dataclasses import dataclass
 import numpy as np
 from array_type import BoolArray, Float64Array
 
-from ..linear_algebra import LinearAlgebra
-from ..linear_systems import LinearSystemSolution, LinearSystemSolver
-from .direction_graph import DirectionGraph
+from ...linear_algebra import LinearAlgebra
+from ...linear_systems import LinearSystemSolution, LinearSystemSolver
+from ..direction_graph import DirectionGraph
 from .schur_pattern import SchurPattern
 
 

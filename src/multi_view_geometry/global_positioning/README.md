@@ -28,29 +28,11 @@ A result is converged when a tolerance stopped the solver on the measurements le
 | [constraint_graph.py](constraint_graph.py) | `ConstraintGraph`: the direction graph with where each observation, point, and direction went |
 | [observation_rays.py](observation_rays.py) | `ObservationRays`: world-frame rays from cameras to points |
 | [relative_directions.py](relative_directions.py) | `RelativeDirections`: world-frame directions between camera centers |
-| [direction_outlier_filter.py](direction_outlier_filter.py) | `DirectionOutlierFilter`: 1DSfM's rejection of inconsistent directions by random 1D projections |
-| [direction_ordering.py](direction_ordering.py) | `DirectionOrdering`: greedy or least absolute deviations order along each axis, with their measured trade-offs |
 | [result.py](result.py) | `GlobalPositions`: centers, points, which of them are determined, components, residual angles, scales, and convergence |
 | [direction_graph.py](direction_graph.py) | `DirectionGraph`: unit directions between nodes, some of them eliminated in each solve, with their incidence |
-| [direction_residual.py](direction_residual.py) | `DirectionResidual`: choice of the BATA or LUD residual |
-| [direction_residual_function.py](direction_residual_function.py) | `DirectionResidualFunction`: interface of the residual forms |
-| [direction_residual_functions/](direction_residual_functions/README.md) | The BATA and LUD residuals |
-| [measurement_rejection.py](measurement_rejection.py) | `MeasurementRejection`: rays to points that leave the solve while inconsistent, so that points cannot escape along outliers |
-| [direction_solver.py](direction_solver.py) | `DirectionSolver`: robust Levenberg-Marquardt over positions and scales |
-| [direction_step.py](direction_step.py) | `DirectionStep`: one clipped step with its predicted decrease and the projected gradient |
-| [direction_solution.py](direction_solution.py) | `DirectionSolution`: positions, scales, cost, and convergence |
-| [block_laplacian.py](block_laplacian.py) | `BlockLaplacian`: solves with a Laplacian of 3x3 blocks, the eliminated nodes removed first |
-| [schur_pattern.py](schur_pattern.py) | `SchurPattern`: sparsity of the reduced system, computed once per graph |
 | [initialization_method.py](initialization_method.py) | `PositionInitializationMethod`: linear or random start, with their trade-offs |
 | [position_initializer.py](position_initializer.py) | `PositionInitializer`: interface of the starts |
 | [position_initializers/](position_initializers/README.md) | The starts |
-| [direction_spread.py](direction_spread.py) | `DirectionSpread`: angular spread of the directions at each node |
-| [positions_assembler.py](positions_assembler.py) | `PositionsAssembler`: determination, components, and gauge of a solution |
-| [parallel_rigidity.py](parallel_rigidity.py) | `ParallelRigidity`: parallel rigid components of a solution, by local rules and then a pivoted Cholesky factorization of what they leave apart |
-| [rigid_components.py](rigid_components.py) | `RigidComponents`: the component of each kept node, and whether the analysis was exact |
-| [rigid_body_finder.py](rigid_body_finder.py) | `RigidBodyFinder`: rigid bodies by rules of at most four nodes: triangles, non-coplanar quadrilaterals, nodes fixed by two body nodes, bodies sharing two nodes |
-| [rigid_bodies.py](rigid_bodies.py) | `RigidBodies`: nodes of each body, and the directions they cover |
-| [body_growth.py](body_growth.py) | `BodyGrowth`: growth of one body by the nodes two of its nodes fix |
-| [body_registry.py](body_registry.py) | `BodyRegistry`: bodies found so far, merged by union-find |
-| [body_constraints.py](body_constraints.py) | `BodyConstraints`: the directions between bodies, in the bodies' translations and scales, with free points eliminated |
-| [position_gauge.py](position_gauge.py) | `PositionGauge`: centroid and scale fixed per component |
+| [solver/](solver/README.md) | The robust Levenberg-Marquardt solve of positions and scales: the residuals, the reduced systems, steps, rejection of inconsistent rays, and the solution |
+| [analysis/](analysis/README.md) | What a solution determines: the spread of the directions at each node, the parallel rigid components, and the gauge of each component |
+| [filtering/](filtering/README.md) | Rejection of inconsistent relative directions before positioning |

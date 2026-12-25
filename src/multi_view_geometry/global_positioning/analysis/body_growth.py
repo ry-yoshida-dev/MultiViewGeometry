@@ -3,7 +3,7 @@ from __future__ import annotations
 import numpy as np
 from array_type import BoolArray, Float64Array, IntegerArray
 
-from ..linear_algebra import LinearAlgebra
+from ...linear_algebra import LinearAlgebra
 
 
 class BodyGrowth:

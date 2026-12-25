@@ -8,15 +8,15 @@ from array_type import BoolArray, Float64Array, IntegerArray
 from ..ray_angles import RayAngles
 from ..triangulation import RayTriangulator
 from ..view_rays import ViewRays
+from .analysis.positions_assembler import PositionsAssembler
+from .analysis.rigid_components import RigidComponents
 from .constraint_graph import ConstraintGraph
-from .direction_solution import DirectionSolution
-from .direction_solver import DirectionSolver
 from .observation_rays import ObservationRays
 from .parameters import GlobalPositioningParameters
-from .positions_assembler import PositionsAssembler
 from .relative_directions import RelativeDirections
 from .result import GlobalPositions
-from .rigid_components import RigidComponents
+from .solver.direction_solution import DirectionSolution
+from .solver.direction_solver import DirectionSolver
 
 
 @dataclass(frozen=True)

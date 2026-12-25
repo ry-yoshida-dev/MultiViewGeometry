@@ -11,14 +11,14 @@ from ..robust import (
     SoftL1RobustKernel,
 )
 from ..triangulation import TriangulationMethod
+from .analysis.parallel_rigidity import ParallelRigidity
 from .constraint_builder import ConstraintBuilder
 from .constraint_builders import PointConstraintBuilder
-from .direction_residual import DirectionResidual
-from .measurement_rejection import MeasurementRejection
-from .parallel_rigidity import ParallelRigidity
 from .position_initializer import PositionInitializer
 from .position_initializers import LinearPositionInitializer
 from .positioning_measurements import PositioningMeasurements
+from .solver.direction_residual import DirectionResidual
+from .solver.measurement_rejection import MeasurementRejection
 
 
 @dataclass(frozen=True)

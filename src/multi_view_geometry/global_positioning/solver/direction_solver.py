@@ -6,11 +6,11 @@ from dataclasses import dataclass
 import numpy as np
 from array_type import BoolArray, Float64Array
 
-from ..linear_algebra import LinearAlgebra
-from ..linear_systems import LinearSystemSolver
-from ..robust import RobustKernel
+from ...linear_algebra import LinearAlgebra
+from ...linear_systems import LinearSystemSolver
+from ...robust import RobustKernel
+from ..direction_graph import DirectionGraph
 from .block_laplacian import BlockLaplacian
-from .direction_graph import DirectionGraph
 from .direction_residual_function import DirectionResidualFunction
 from .direction_solution import DirectionSolution
 from .direction_step import DirectionStep

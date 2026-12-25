@@ -6,9 +6,9 @@ from dataclasses import dataclass
 import numpy as np
 from array_type import BoolArray, Float64Array
 
-from ..linear_algebra import LinearAlgebra
-from .direction_graph import DirectionGraph
-from .direction_spread import DirectionSpread
+from ...linear_algebra import LinearAlgebra
+from ..analysis.direction_spread import DirectionSpread
+from ..direction_graph import DirectionGraph
 
 
 @dataclass(frozen=True)

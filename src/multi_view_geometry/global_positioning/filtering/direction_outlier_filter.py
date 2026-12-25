@@ -7,11 +7,11 @@ import numpy as np
 import scipy.sparse as sparse
 from array_type import BoolArray, Float64Array, IntegerArray
 
-from ..graph_edges import GraphEdges
-from ..least_absolute_deviations import AdmmL1Solver, L1Problem, L1Solver
-from ..linear_systems import AutomaticLinearSystemSolver, LinearSystemSolver
+from ...graph_edges import GraphEdges
+from ...least_absolute_deviations import AdmmL1Solver, L1Problem, L1Solver
+from ...linear_systems import AutomaticLinearSystemSolver, LinearSystemSolver
+from ..relative_directions import RelativeDirections
 from .direction_ordering import DirectionOrdering
-from .relative_directions import RelativeDirections
 
 
 @dataclass(frozen=True)
