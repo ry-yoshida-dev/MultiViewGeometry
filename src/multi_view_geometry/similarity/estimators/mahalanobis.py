@@ -40,6 +40,15 @@ class MahalanobisSimilarityEstimator(SimilarityEstimator):
     raise the cost is halved, and iteration stops once the full step is below the
     tolerance. For isotropic information it returns the closed-form solution.
 
+    The Levenberg-Marquardt of `WeightedRefinement` is not used: it fits
+    scalar-weighted rows of sample consensus from several minimal-sample starts,
+    while this fit has one start, already near the optimum; its damping regularizes
+    a singular normal matrix silently, while this estimator must report that the
+    information leaves a direction of the transform free; and it linearizes at the
+    raw parameters, which loses precision for Earth-centred coordinates. The
+    Gauss-Newton here shares `SimilarityLinearization` with the determinacy test of
+    the closed form and the covariance of `AlignmentResult` instead.
+
     Parameters
     ----------
     initializer : ClosedFormSimilarityEstimator, default ClosedFormSimilarityEstimator()
