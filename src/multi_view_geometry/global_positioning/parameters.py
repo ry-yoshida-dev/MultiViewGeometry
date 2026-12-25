@@ -141,9 +141,15 @@ class GlobalPositioningParameters:
             with its width α). For LUD residuals a scale bound of 1, the
             constant of Özyeşil and Singer, and soft L1 of width 1e-3, since
             their paper asks only for ``δ ≪ 1`` in units of the shortest
-            baseline. The other settings are the defaults.
+            baseline, with a function tolerance of 1e-8: the LUD problem is
+            convex, but at 1e-5 the solver stops early enough that the linear and
+            the random starts end at median errors of 0.068 and 0.070 on 500
+            cameras with a fifth of the directions outliers, against 0.0693 for
+            both at 1e-8, in about twice the steps. The other settings are the
+            defaults.
         """
         kernel: RobustKernel
+        tolerance = 1e-5
         match residual:
             case DirectionResidual.BATA:
                 bound = 1e-5
@@ -158,9 +164,11 @@ class GlobalPositioningParameters:
             case DirectionResidual.LUD:
                 bound = 1.0
                 kernel = SoftL1RobustKernel(1e-3)
+                tolerance = 1e-8
         return cls(
             constraints=measurements.build(),
             residual=residual,
             kernel=kernel,
             scale_lower_bound=bound,
+            function_tolerance=tolerance,
         )
