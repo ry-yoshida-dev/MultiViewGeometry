@@ -51,6 +51,7 @@ class GlobalPositioner:
             scale_lower_bound=parameters.scale_lower_bound,
             max_iterations=parameters.max_iterations,
             function_tolerance=parameters.function_tolerance,
+            gradient_tolerance=parameters.gradient_tolerance,
             linear_solver=parameters.linear_solver,
         )
 

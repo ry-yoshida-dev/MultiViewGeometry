@@ -62,6 +62,8 @@ class DirectionSolver:
         Largest number of steps, accepted or not.
     function_tolerance : float
         Relative decrease of the cost below which the solver stops.
+    gradient_tolerance : float
+        Largest entry of the projected gradient below which the solver stops.
     linear_solver : LinearSystemSolver
         Solver of the reduced systems; an iterative one solves each step to its
         forcing tolerance, and the solution is not converged if a step's solve
@@ -73,6 +75,7 @@ class DirectionSolver:
     scale_lower_bound: float
     max_iterations: int
     function_tolerance: float
+    gradient_tolerance: float
     linear_solver: LinearSystemSolver
 
     def solve(
@@ -116,6 +119,9 @@ class DirectionSolver:
                 is_fixed_node,
                 is_fixed_scale,
             )
+            if step.gradient_norm <= self.gradient_tolerance:
+                is_converged = True
+                break
             iterations += 1
             is_solved = is_solved and step.is_solved
             candidate_positions = current_positions + step.positions
@@ -246,6 +252,7 @@ class DirectionSolver:
             :, np.newaxis, np.newaxis
         ] * (couplings[:, :, np.newaxis] * couplings[:, np.newaxis, :])
         shifted = (inverse * scale_gradients)[:, np.newaxis] * couplings
+        position_gradients = graph.scatter(target_gradients)
         gradients = graph.scatter(target_gradients - shifted)
         solution = laplacian.solve(
             blocks, damping * node_diagonal, -gradients, is_fixed_node, is_inexact=True
@@ -263,4 +270,18 @@ class DirectionSolver:
         predicted = 0.5 * float(
             np.sum(weights * (squared - LinearAlgebra.dot(linearized, linearized)))
         )
-        return DirectionStep(position_steps, clipped, predicted, solution.is_converged)
+        free_gradients = position_gradients[~is_fixed_node]
+        projected = np.where(
+            is_fixed_scale,
+            0.0,
+            scales - np.maximum(scales - scale_gradients, self.scale_lower_bound),
+        )
+        gradient_norm = max(
+            float(np.linalg.norm(free_gradients.ravel(), np.inf))
+            if free_gradients.size
+            else 0.0,
+            float(np.linalg.norm(projected, np.inf)) if projected.size else 0.0,
+        )
+        return DirectionStep(
+            position_steps, clipped, predicted, gradient_norm, solution.is_converged
+        )

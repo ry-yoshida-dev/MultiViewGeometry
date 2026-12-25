@@ -398,6 +398,7 @@ def test_eliminating_points_matches_keeping_them() -> None:
         1e-5,
         200,
         1e-12,
+        1e-10,
         AutomaticLinearSystemSolver(),
     )
     start = generator.uniform(-10.0, 10.0, (count, 3))
@@ -519,6 +520,7 @@ def _small_problem(
         1e-5,
         100,
         1e-5,
+        1e-10,
         AutomaticLinearSystemSolver(),
     )
     positions = np.concatenate([scene.centers, scene.points]) + generator.normal(
@@ -543,3 +545,39 @@ def test_the_predicted_decrease_matches_the_cost_for_short_steps() -> None:
         )
         assert step.predicted_decrease > 0.0
         assert math.isclose(actual, step.predicted_decrease, rel_tol=1e4 / damping)
+
+
+def test_the_gradient_norm_matches_finite_differences() -> None:
+    solver, graph, positions, scales = _small_problem(18)
+    laplacian = BlockLaplacian.from_graph(graph, AutomaticLinearSystemSolver())
+    is_fixed_node = graph.fixed_nodes()
+    is_fixed_scale = solver.fixed_scales(graph)
+    step = solver.step(laplacian, positions, scales, 1.0, is_fixed_node, is_fixed_scale)
+    epsilon = 1e-6
+    gradients: list[float] = []
+    for node in np.flatnonzero(~is_fixed_node):
+        for axis in range(3):
+            shift = np.zeros_like(positions)
+            shift[node, axis] = epsilon
+            gradients.append(
+                (
+                    solver.cost(graph, positions + shift, scales)
+                    - solver.cost(graph, positions - shift, scales)
+                )
+                / (2.0 * epsilon)
+            )
+    for edge in np.flatnonzero(~is_fixed_scale):
+        shift = np.zeros_like(scales)
+        shift[edge] = epsilon
+        gradients.append(
+            (
+                solver.cost(graph, positions, scales + shift)
+                - solver.cost(graph, positions, scales - shift)
+            )
+            / (2.0 * epsilon)
+        )
+    assert math.isclose(
+        step.gradient_norm,
+        float(np.linalg.norm(np.array(gradients), np.inf)),
+        rel_tol=1e-5,
+    )

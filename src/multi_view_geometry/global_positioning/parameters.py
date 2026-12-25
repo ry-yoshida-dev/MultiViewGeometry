@@ -52,6 +52,9 @@ class GlobalPositioningParameters:
     function_tolerance : float, default 1e-5
         Relative decrease of the cost below which the solver stops. GLOMAP's
         ``function_tolerance``.
+    gradient_tolerance : float, default 1e-10
+        Largest entry of the projected gradient below which the solver stops.
+        Ceres' default, which GLOMAP keeps.
     minimum_track_length : int, default 3
         Fewest observations of a point that positioning or triangulation uses.
         GLOMAP's ``min_num_view_per_track``.
@@ -77,6 +80,7 @@ class GlobalPositioningParameters:
     initializer: PositionInitializer = field(default_factory=LinearPositionInitializer)
     max_iterations: int = 100
     function_tolerance: float = 1e-5
+    gradient_tolerance: float = 1e-10
     minimum_track_length: int = 3
     minimum_spread_angle: float = math.radians(1.0)
     triangulation_method: TriangulationMethod = TriangulationMethod.OPTIMAL_ANGULAR
@@ -89,6 +93,7 @@ class GlobalPositioningParameters:
         for name, value in (
             ("scale_lower_bound", self.scale_lower_bound),
             ("function_tolerance", self.function_tolerance),
+            ("gradient_tolerance", self.gradient_tolerance),
             ("minimum_spread_angle", self.minimum_spread_angle),
         ):
             if not (math.isfinite(value) and value > 0.0):

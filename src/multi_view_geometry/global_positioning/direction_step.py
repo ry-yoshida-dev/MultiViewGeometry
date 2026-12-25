@@ -20,6 +20,9 @@ class DirectionStep:
     predicted_decrease : float
         Decrease of the cost that the reweighted linear model predicts for the
         clipped step.
+    gradient_norm : float
+        Largest entry of the projected gradient of the cost at the point of the
+        step, over the free positions and scales.
     is_solved : bool
         Whether the linear solve met its tolerance.
     """
@@ -27,4 +30,5 @@ class DirectionStep:
     positions: Float64Array
     scales: Float64Array
     predicted_decrease: float
+    gradient_norm: float
     is_solved: bool
