@@ -18,7 +18,15 @@ from .homography import (
     HomographySolver,
     PlanarPose,
 )
-from .linear_solver import LinearSolver
+from .linear_systems import (
+    AutomaticLinearSystemSolver,
+    ConjugateGradientLinearSystemSolver,
+    DenseCholeskyLinearSystemSolver,
+    LinearSystemMethod,
+    LinearSystemSolution,
+    LinearSystemSolver,
+    SparseLULinearSystemSolver,
+)
 from .point_rays import PointRays
 from .pose import Pose
 from .ray_pairs import RayPairs
@@ -55,6 +63,13 @@ from .triangulation import (
 from .view_rays import ViewRays
 
 __all__ = [
+    "AutomaticLinearSystemSolver",
+    "ConjugateGradientLinearSystemSolver",
+    "DenseCholeskyLinearSystemSolver",
+    "LinearSystemMethod",
+    "LinearSystemSolution",
+    "LinearSystemSolver",
+    "SparseLULinearSystemSolver",
     "DerivativeMethod",
     "EightPointRelativePoseSolver",
     "EpipolarDistance",
@@ -73,7 +88,6 @@ __all__ = [
     "HomographyMatrix",
     "HomographyResidualCalculator",
     "HomographySolver",
-    "LinearSolver",
     "Linearization",
     "ObservationRays",
     "P3PMethod",

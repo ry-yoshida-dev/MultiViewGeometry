@@ -7,7 +7,7 @@ import numpy as np
 from array_type import BoolArray, Float64Array
 
 from ..linear_algebra import LinearAlgebra
-from ..linear_solver import LinearSolver
+from ..linear_systems import LinearSystemSolver
 from ..robust_kernel import RobustKernel
 from .block_laplacian import BlockLaplacian
 from .direction_graph import DirectionGraph
@@ -58,8 +58,10 @@ class DirectionSolver:
         Largest number of steps, accepted or not.
     function_tolerance : float
         Relative decrease of the cost below which the solver stops.
-    linear_solver : LinearSolver
-        Solver of the reduced systems.
+    linear_solver : LinearSystemSolver
+        Solver of the reduced systems; an iterative one solves each step to its
+        forcing tolerance, and the solution is not converged if a step's solve
+        did not reach it.
     """
 
     residual: DirectionResidual
@@ -68,7 +70,7 @@ class DirectionSolver:
     scale_lower_bound: float
     max_iterations: int
     function_tolerance: float
-    linear_solver: LinearSolver
+    linear_solver: LinearSystemSolver
 
     def solve(
         self, graph: DirectionGraph, positions: Float64Array, scales: Float64Array
@@ -103,9 +105,10 @@ class DirectionSolver:
         decrease_factor = 2.0
         iterations = 0
         is_converged = graph.count == 0
+        is_solved = True
         while iterations < self.max_iterations and not is_converged:
             iterations += 1
-            position_steps, scale_steps, predicted = self._step(
+            position_steps, scale_steps, predicted, is_step_solved = self._step(
                 laplacian,
                 current_positions,
                 current_scales,
@@ -113,6 +116,7 @@ class DirectionSolver:
                 is_fixed_node,
                 is_fixed_scale,
             )
+            is_solved = is_solved and is_step_solved
             candidate_positions = current_positions + position_steps
             candidate_scales = np.maximum(
                 current_scales + scale_steps, self.scale_lower_bound
@@ -150,7 +154,7 @@ class DirectionSolver:
             scales=current_scales,
             cost=cost,
             iterations=iterations,
-            is_converged=is_converged,
+            is_converged=is_converged and is_solved,
         )
 
     def cost(
@@ -183,7 +187,7 @@ class DirectionSolver:
         damping: float,
         is_fixed_node: BoolArray,
         is_fixed_scale: BoolArray,
-    ) -> tuple[Float64Array, Float64Array, float]:
+    ) -> tuple[Float64Array, Float64Array, float, bool]:
         # Return the position and scale steps and the decrease the model predicts.
         graph = laplacian.graph
         sources, targets = graph.sources, graph.targets
@@ -221,9 +225,10 @@ class DirectionSolver:
         gradients = np.zeros((node_count, 3))
         np.add.at(gradients, targets, target_gradients - shifted)
         np.subtract.at(gradients, sources, target_gradients - shifted)
-        position_steps = laplacian.solve(
-            blocks, damping * node_diagonal, -gradients, is_fixed_node
+        solution = laplacian.solve(
+            blocks, damping * node_diagonal, -gradients, is_fixed_node, is_inexact=True
         )
+        position_steps = solution.values
         moves = position_steps[targets] - position_steps[sources]
         scale_steps = -inverse * (scale_gradients + LinearAlgebra.dot(couplings, moves))
         # The model decrease of the damped step: (−g·δ + λ δ^T D δ) / 2.
@@ -236,4 +241,4 @@ class DirectionSolver:
                 + float(np.sum(scale_diagonal * scale_steps**2))
             )
         )
-        return (position_steps, scale_steps, predicted)
+        return (position_steps, scale_steps, predicted, solution.is_converged)

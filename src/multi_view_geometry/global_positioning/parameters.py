@@ -1,9 +1,9 @@
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
-from ..linear_solver import LinearSolver
+from ..linear_systems import AutomaticLinearSystemSolver, LinearSystemSolver
 from ..robust_kernel import RobustKernel
 from ..triangulation import TriangulationMethod
 from .initialization_method import PositionInitializationMethod
@@ -56,7 +56,7 @@ class GlobalPositioningParameters:
         ``min_triangulation_angle``.
     triangulation_method : TriangulationMethod, default TriangulationMethod.OPTIMAL_ANGULAR
         Triangulation of the points after translation averaging.
-    linear_solver : LinearSolver, default LinearSolver.DIRECT
+    linear_solver : LinearSystemSolver, default AutomaticLinearSystemSolver()
         Solver of the reduced camera systems.
 
     Raises
@@ -78,7 +78,9 @@ class GlobalPositioningParameters:
     minimum_track_length: int = 3
     minimum_spread_angle: float = math.radians(1.0)
     triangulation_method: TriangulationMethod = TriangulationMethod.OPTIMAL_ANGULAR
-    linear_solver: LinearSolver = LinearSolver.DIRECT
+    linear_solver: LinearSystemSolver = field(
+        default_factory=AutomaticLinearSystemSolver
+    )
 
     def __post_init__(self) -> None:
         """Validate the settings."""

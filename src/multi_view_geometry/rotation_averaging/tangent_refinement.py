@@ -8,7 +8,7 @@ from array_type import Float64Array, IntegerArray
 from rotation import ExponentialMap
 
 from ..linear_algebra import LinearAlgebra
-from ..linear_solver import LinearSolver
+from ..linear_systems import LinearSystemSolver
 from ..robust_kernel import RobustKernel
 from .refinement_progress import RefinementProgress
 from .relative_rotations import RelativeRotations
@@ -48,7 +48,7 @@ class TangentRefinement:
         Mean rotation in radians of a step below which a stage stops.
     is_weighted : bool
         Whether the measurement weights scale the squared residuals.
-    linear_solver : LinearSolver
+    linear_solver : LinearSystemSolver
         Solver of the Laplacian systems.
     """
 
@@ -59,7 +59,7 @@ class TangentRefinement:
     kernel_scale: float
     step_tolerance: float
     is_weighted: bool
-    linear_solver: LinearSolver
+    linear_solver: LinearSystemSolver
 
     def refine(
         self, relative: RelativeRotations, rotations: Float64Array
@@ -146,4 +146,4 @@ class TangentRefinement:
         right_hand_sides = np.zeros((size, 3))
         np.add.at(right_hand_sides, second[is_second_free], weighted[is_second_free])
         np.subtract.at(right_hand_sides, first[is_first_free], weighted[is_first_free])
-        return self.linear_solver.solve(laplacian, right_hand_sides)
+        return self.linear_solver.solve(laplacian, right_hand_sides).values

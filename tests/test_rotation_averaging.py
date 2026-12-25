@@ -7,7 +7,7 @@ import pytest
 
 from multi_view_geometry import (
     GlobalRotationAverager,
-    LinearSolver,
+    LinearSystemMethod,
     RelativeRotations,
     RobustKernel,
     RotationAveragingParameters,
@@ -174,12 +174,13 @@ def test_kernels_and_solvers_agree_on_clean_data(kernel: RobustKernel) -> None:
     results = [
         GlobalRotationAverager(
             RotationAveragingParameters(
-                kernel=kernel, linear_solver=solver, step_tolerance=1e-9
+                kernel=kernel, linear_solver=method.build(), step_tolerance=1e-9
             )
         ).average(relative)
-        for solver in LinearSolver
+        for method in LinearSystemMethod
     ]
-    np.testing.assert_allclose(results[0].rotations, results[1].rotations, atol=1e-7)
+    for result in results[1:]:
+        np.testing.assert_allclose(results[0].rotations, result.rotations, atol=1e-7)
     assert np.median(rotation_errors(results[0].rotations, truth)) < ONE_DEGREE
 
 

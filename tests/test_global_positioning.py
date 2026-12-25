@@ -6,10 +6,10 @@ import numpy as np
 import pytest
 
 from multi_view_geometry import (
+    AutomaticLinearSystemSolver,
     GlobalPositioningMethod,
     GlobalPositioningParameters,
     GlobalPositions,
-    LinearSolver,
     ObservationRays,
     RelativeDirections,
     RobustKernel,
@@ -300,7 +300,7 @@ def test_eliminating_points_matches_keeping_them() -> None:
         1e-5,
         200,
         1e-12,
-        LinearSolver.DIRECT,
+        AutomaticLinearSystemSolver(),
     )
     start = generator.uniform(-10.0, 10.0, (count, 3))
     scales = np.ones(len(rays))

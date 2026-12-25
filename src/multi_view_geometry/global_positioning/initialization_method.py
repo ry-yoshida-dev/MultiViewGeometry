@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from enum import Enum
 
-from ..linear_solver import LinearSolver
+from ..linear_systems import LinearSystemSolver
 from .position_initializer import PositionInitializer
 from .position_initializers import (
     LinearPositionInitializer,
@@ -52,7 +52,11 @@ class PositionInitializationMethod(Enum):
                 return False
 
     def build(
-        self, iterations: int, extent: float, seed: int, linear_solver: LinearSolver
+        self,
+        iterations: int,
+        extent: float,
+        seed: int,
+        linear_solver: LinearSystemSolver,
     ) -> PositionInitializer:
         """
         Create the initializer of this method.
@@ -65,7 +69,7 @@ class PositionInitializationMethod(Enum):
             Half-width of the cube of the random start.
         seed : int
             Seed of the random start.
-        linear_solver : LinearSolver
+        linear_solver : LinearSystemSolver
             Solver of the linear start.
         """
         match self:

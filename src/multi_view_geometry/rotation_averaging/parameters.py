@@ -1,9 +1,9 @@
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
-from ..linear_solver import LinearSolver
+from ..linear_systems import AutomaticLinearSystemSolver, LinearSystemSolver
 from ..robust_kernel import RobustKernel
 from .initialization_method import RotationInitializationMethod
 
@@ -40,7 +40,7 @@ class RotationAveragingParameters:
     is_weighted : bool, default False
         Whether the measurement weights scale the squared residuals of the
         chordal relaxation and the refinement. GLOMAP's ``use_weight``.
-    linear_solver : LinearSolver, default LinearSolver.DIRECT
+    linear_solver : LinearSystemSolver, default AutomaticLinearSystemSolver()
         Solver of the linear systems.
 
     Raises
@@ -58,7 +58,9 @@ class RotationAveragingParameters:
     kernel_scale: float = math.radians(5.0)
     step_tolerance: float = 1e-3
     is_weighted: bool = False
-    linear_solver: LinearSolver = LinearSolver.DIRECT
+    linear_solver: LinearSystemSolver = field(
+        default_factory=AutomaticLinearSystemSolver
+    )
 
     def __post_init__(self) -> None:
         """Validate the settings."""

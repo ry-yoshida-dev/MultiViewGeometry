@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from enum import Enum
 
-from ..linear_solver import LinearSolver
+from ..linear_systems import LinearSystemSolver
 from .rotation_initializer import RotationInitializer
 from .rotation_initializers import (
     ChordalRotationInitializer,
@@ -50,7 +50,7 @@ class RotationInitializationMethod(Enum):
                 return False
 
     def build(
-        self, is_weighted: bool, linear_solver: LinearSolver
+        self, is_weighted: bool, linear_solver: LinearSystemSolver
     ) -> RotationInitializer:
         """
         Create the initializer of this method.
@@ -60,7 +60,7 @@ class RotationInitializationMethod(Enum):
         is_weighted : bool
             Whether the measurement weights scale squared residuals. The spanning
             tree always maximizes the weights.
-        linear_solver : LinearSolver
+        linear_solver : LinearSystemSolver
             Solver of the chordal system.
         """
         match self:

@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import override
 
 import numpy as np
@@ -8,7 +8,7 @@ import scipy.sparse as sparse
 from array_type import Float64Array, IntegerArray
 from rotation import SpecialOrthogonalMatrix
 
-from ...linear_solver import LinearSolver
+from ...linear_systems import AutomaticLinearSystemSolver, LinearSystemSolver
 from ..relative_rotations import RelativeRotations
 from ..rotation_initializer import RotationInitializer
 
@@ -34,12 +34,14 @@ class ChordalRotationInitializer(RotationInitializer):
     is_weighted : bool, default False
         Whether the measurement weights scale the squared residuals; otherwise
         every measurement counts once.
-    linear_solver : LinearSolver, default LinearSolver.DIRECT
+    linear_solver : LinearSystemSolver, default AutomaticLinearSystemSolver()
         Solver of the 3N x 3N system.
     """
 
     is_weighted: bool = False
-    linear_solver: LinearSolver = LinearSolver.DIRECT
+    linear_solver: LinearSystemSolver = field(
+        default_factory=AutomaticLinearSystemSolver
+    )
 
     @override
     def initialize(self, relative: RelativeRotations) -> Float64Array:
@@ -64,7 +66,7 @@ class ChordalRotationInitializer(RotationInitializer):
         )
         solutions = self.linear_solver.solve(
             free_matrix, np.asarray(right_hand_sides, dtype=np.float64)
-        )
+        ).values
         rotations[free] = SpecialOrthogonalMatrix.project_by_svd(
             solutions.reshape(len(free), 3, 3)
         )

@@ -6,7 +6,7 @@ import numpy as np
 from array_type import BoolArray, Float64Array
 
 from ..linear_algebra import LinearAlgebra
-from ..linear_solver import LinearSolver
+from ..linear_systems import LinearSystemSolution, LinearSystemSolver
 from .direction_graph import DirectionGraph
 from .schur_pattern import SchurPattern
 
@@ -28,20 +28,29 @@ class BlockLaplacian:
         The measurements.
     pattern : SchurPattern
         Block sparsity of the reduced system.
-    linear_solver : LinearSolver
-        Solver of the reduced system.
+    linear_solver : LinearSystemSolver
+        Solver of the reduced system, prepared for its sparsity.
     """
 
     graph: DirectionGraph
     pattern: SchurPattern
-    linear_solver: LinearSolver
+    linear_solver: LinearSystemSolver
 
     @classmethod
     def from_graph(
-        cls, graph: DirectionGraph, linear_solver: LinearSolver
+        cls, graph: DirectionGraph, linear_solver: LinearSystemSolver
     ) -> BlockLaplacian:
-        """Create the solver of a direction graph."""
-        return cls(graph, SchurPattern.from_graph(graph), linear_solver)
+        """Create the solver of a direction graph, preparing ``linear_solver`` for it."""
+        pattern = SchurPattern.from_graph(graph)
+        if pattern.kept_count == 0:
+            return cls(graph, pattern, linear_solver)
+        structure = pattern.assemble(
+            np.tile(np.eye(3), (pattern.kept_count, 1, 1)),
+            np.ones((len(pattern.kept_edges), 3, 3)),
+            np.ones((len(pattern.first_pairs), 3, 3)),
+            np.zeros(pattern.kept_count, dtype=np.bool_),
+        )
+        return cls(graph, pattern, linear_solver.prepared(structure, 3))
 
     def solve(
         self,
@@ -49,7 +58,8 @@ class BlockLaplacian:
         shifts: Float64Array,
         right_hand_sides: Float64Array,
         is_fixed: BoolArray,
-    ) -> Float64Array:
+        is_inexact: bool = False,
+    ) -> LinearSystemSolution:
         """
         Solve ``(L + diag(shifts) ⊗ I) x = b`` with the fixed nodes held at zero.
 
@@ -64,11 +74,14 @@ class BlockLaplacian:
             Right-hand side b at each node, (node_count, 3).
         is_fixed : BoolArray
             Whether each node is held at zero, (node_count,).
+        is_inexact : bool, default False
+            Whether an iterative solver may stop at its forcing tolerance.
 
         Returns
         -------
-        Float64Array
-            Solution x with shape (node_count, 3).
+        LinearSystemSolution
+            Solution x with shape (node_count, 3), and whether the reduced solve
+            converged.
         """
         graph, pattern = self.graph, self.pattern
         sources, targets = graph.sources, graph.targets
@@ -101,8 +114,10 @@ class BlockLaplacian:
             pair_blocks,
             is_fixed_kept,
         )
-        kept = self.linear_solver.solve(matrix, reduced_sides.reshape(-1, 1))
-        kept_solution = kept.reshape(kept_count, 3)
+        kept = self.linear_solver.solve(
+            matrix, reduced_sides.reshape(-1, 1), is_inexact
+        )
+        kept_solution = kept.values.reshape(kept_count, 3)
         kept_solution[is_fixed_kept] = 0.0
         eliminated_right = eliminated_sides.copy()
         kept_terms = LinearAlgebra.einsum(
@@ -113,4 +128,8 @@ class BlockLaplacian:
             "nij,nj->ni", eliminated_inverse, eliminated_right
         )
         eliminated_solution[is_fixed[kept_count:]] = 0.0
-        return np.concatenate([kept_solution, eliminated_solution])
+        return LinearSystemSolution(
+            np.concatenate([kept_solution, eliminated_solution]),
+            kept.is_converged,
+            kept.iterations,
+        )

@@ -7,7 +7,7 @@ import numpy as np
 from array_type import Float64Array
 
 from ...linear_algebra import LinearAlgebra
-from ...linear_solver import LinearSolver
+from ...linear_systems import LinearSystemSolver
 from ..block_laplacian import BlockLaplacian
 from ..direction_graph import DirectionGraph
 from ..direction_residual import DirectionResidual
@@ -49,12 +49,12 @@ class LinearPositionInitializer(PositionInitializer):
     ----------
     iterations : int
         Reweightings after the first least-squares solve.
-    linear_solver : LinearSolver
+    linear_solver : LinearSystemSolver
         Solver of the reduced systems.
     """
 
     iterations: int
-    linear_solver: LinearSolver
+    linear_solver: LinearSystemSolver
 
     @override
     def initialize(
@@ -102,7 +102,7 @@ class LinearPositionInitializer(PositionInitializer):
             REGULARIZATION * node_weights,
             sides,
             is_fixed,
-        )
+        ).values
         differences = positions[graph.targets] - positions[graph.sources]
         depth = float(
             np.sum(weights * LinearAlgebra.dot(graph.directions, differences))
