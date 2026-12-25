@@ -614,6 +614,33 @@ def test_the_gradient_norm_matches_finite_differences() -> None:
     )
 
 
+def test_a_collapsed_trust_region_counts_as_convergence(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Near the minimum rounding can leave no step that lowers the cost, so
+    # every step is rejected until the radius falls below Ceres' 1e-32,
+    # which Ceres reports as convergence. A flat cost rejects every step.
+    generator = np.random.default_rng(3)
+    scene = positioning_scene(20, 200, generator)
+    observations = ObservationRays(
+        scene.camera_indices,
+        scene.point_indices,
+        add_noise(scene.rays, 2e-3, generator),
+        20,
+        200,
+    )
+
+    def flat_cost(*_: object) -> float:
+        return 1.0
+
+    monkeypatch.setattr(DirectionSolver, "cost", flat_cost)
+    result = GlobalPositioner(
+        GlobalPositioningParameters(max_iterations=1000)
+    ).position(observations)
+    assert result.is_converged
+    assert 0 < result.iterations < 1000
+
+
 def test_joint_positioning_reaches_the_minimum() -> None:
     # A ring seen through tracks of four views: the scales and positions move
     # together along a flat valley, where steps without the scale projection
@@ -636,7 +663,7 @@ def test_joint_positioning_reaches_the_minimum() -> None:
     plain = GlobalPositioner(
         GlobalPositioningParameters(is_scale_projected=False)
     ).position(observations)
-    assert tight.is_converged
+    assert tight.is_converged, tight.iterations
     distance = float(np.max(np.linalg.norm(projected.centers - tight.centers, axis=1)))
     plain_distance = float(
         np.max(np.linalg.norm(plain.centers - tight.centers, axis=1))

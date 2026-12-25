@@ -28,6 +28,13 @@ PARAMETER_TOLERANCE = 1e-8
 _DIAGONAL_RANGE = (1e-6, 1e32)
 """Bounds of the damping diagonal, as in Ceres' Levenberg-Marquardt."""
 
+MINIMUM_TRUST_RADIUS = 1.0 / _DIAGONAL_RANGE[1]
+"""Trust region radius below which the solver stops; Ceres' default of 1e-32.
+
+Ceres reports reaching it as convergence: near the minimum, rounding leaves no
+step that lowers the cost, so every step is rejected until the radius
+collapses."""
+
 
 @dataclass(frozen=True)
 class DirectionSolver:
@@ -234,7 +241,8 @@ class DirectionSolver:
             else:
                 radius /= decrease_factor
                 decrease_factor *= 2.0
-                if radius < 1.0 / _DIAGONAL_RANGE[1]:
+                if radius < MINIMUM_TRUST_RADIUS:
+                    is_converged = True
                     break
         node_count = graph.node_count
         has_used = (
