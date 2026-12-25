@@ -29,6 +29,7 @@ from multi_view_geometry.global_positioning import (
     DirectionGraph,
     DirectionSolver,
     DirectionSpread,
+    ParallelRigidity,
     PositionGauge,
 )
 
@@ -614,3 +615,91 @@ def test_joint_positioning_reaches_the_minimum() -> None:
     )
     assert distance < 0.25 * plain_distance
     assert projected.iterations < plain.iterations
+
+
+def _two_blocks(link_count: int) -> tuple[np.ndarray, RelativeDirections]:
+    generator = np.random.default_rng(20)
+    count = 10
+    centers = np.concatenate(
+        [
+            generator.normal(size=(count, 3)),
+            generator.normal(size=(count, 3)) + np.array([10.0, 0.0, 0.0]),
+        ]
+    )
+    block = [(i, j) for i in range(count) for j in range(i + 1, count)]
+    links = [(index, count + index) for index in range(link_count)]
+    pairs = np.array(block + [(i + count, j + count) for i, j in block] + links)
+    directions = unit(centers[pairs[:, 1]] - centers[pairs[:, 0]])
+    return (centers, RelativeDirections(pairs, directions, 2 * count))
+
+
+@pytest.mark.parametrize("method", [BATA, LUD])
+def test_blocks_joined_by_one_direction_are_separate_rigid_components(
+    method: Choice,
+) -> None:
+    centers, directions = _two_blocks(1)
+    result = _position(method, _no_observations(20), directions)
+    assert result.is_rigidity_checked
+    np.testing.assert_array_equal(result.camera_component_indices, [0] * 10 + [1] * 10)
+    assert np.all(result.is_camera_determined)
+    for members in (slice(0, 10), slice(10, 20)):
+        assert (
+            np.max(similarity_errors(result.centers[members], centers[members])) < 1e-8
+        )
+    joined = _position(method, _no_observations(20), _two_blocks(2)[1])
+    np.testing.assert_array_equal(joined.camera_component_indices, [0] * 20)
+    assert np.max(similarity_errors(joined.centers, centers)) < 1e-3
+
+
+def test_camera_groups_sharing_one_point_are_separate_rigid_components() -> None:
+    generator = np.random.default_rng(21)
+    first = positioning_scene(8, 120, generator)
+    second = positioning_scene(8, 120, generator)
+    shared_point = first.points[:1]
+    camera_indices = np.concatenate(
+        [first.camera_indices, second.camera_indices + 8, [8, 9]]
+    )
+    point_indices = np.concatenate(
+        [first.point_indices, second.point_indices + 120, [0, 0]]
+    )
+    rays = np.concatenate(
+        [
+            first.rays,
+            second.rays,
+            shared_point - second.centers[:2] + 0.0,
+        ]
+    )
+    observations = ObservationRays(camera_indices, point_indices, rays, 16, 240)
+    result = GlobalPositioner().position(observations)
+    np.testing.assert_array_equal(result.camera_component_indices, [0] * 8 + [1] * 8)
+    assert np.all(result.is_camera_determined)
+
+
+def test_parallel_rigidity_of_chains_lines_and_large_graphs() -> None:
+    generator = np.random.default_rng(22)
+    count = 600
+    positions = np.stack(
+        [np.arange(count, dtype=np.float64), *generator.normal(size=(2, count))], axis=1
+    )
+    pairs = np.array(
+        [(i, i + 1) for i in range(count - 1)] + [(i, i + 2) for i in range(count - 2)]
+    )
+    chain = DirectionGraph(
+        count,
+        count,
+        pairs[:, 0],
+        pairs[:, 1],
+        unit(positions[pairs[:, 1]] - positions[pairs[:, 0]]),
+        np.ones(len(pairs)),
+    )
+    # A chain's smallest nonzero eigenvalue falls as n⁻⁴, its pivots do not.
+    np.testing.assert_array_equal(ParallelRigidity().components(chain, positions), 0)
+    line = positions.copy()
+    line[:, 1:] = 0.0
+    labels = ParallelRigidity().components(chain, line)
+    assert len(np.unique(labels)) > count // 3
+    unchecked = ParallelRigidity(max_kept_count=10)
+    assert not unchecked.is_analysed(chain)
+    np.testing.assert_array_equal(unchecked.components(chain, line), 0)
+    with pytest.raises(ValueError, match="tolerance"):
+        _ = ParallelRigidity(tolerance=0.0)

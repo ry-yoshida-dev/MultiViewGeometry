@@ -20,6 +20,7 @@ from .direction_step import DirectionStep
 from .global_positioner import GlobalPositioner
 from .initialization_method import PositionInitializationMethod
 from .observation_rays import ObservationRays
+from .parallel_rigidity import ParallelRigidity
 from .parameters import GlobalPositioningParameters
 from .position_gauge import PositionGauge
 from .position_initializer import PositionInitializer
@@ -53,6 +54,7 @@ __all__ = [
     "LinearPositionInitializer",
     "LudDirectionResidualFunction",
     "ObservationRays",
+    "ParallelRigidity",
     "PointAndCameraConstraintBuilder",
     "PointConstraintBuilder",
     "PositionGauge",

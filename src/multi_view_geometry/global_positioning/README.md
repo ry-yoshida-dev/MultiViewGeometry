@@ -31,4 +31,5 @@ Camera centers and points from rotated rays, without relative scales: GLOMAP's j
 | [position_initializers/](position_initializers/README.md) | The starts |
 | [direction_spread.py](direction_spread.py) | `DirectionSpread`: angular spread of the directions at each node |
 | [positions_assembler.py](positions_assembler.py) | `PositionsAssembler`: determination, components, and gauge of a solution |
+| [parallel_rigidity.py](parallel_rigidity.py) | `ParallelRigidity`: parallel rigid components of a solution, by a pivoted Cholesky factorization |
 | [position_gauge.py](position_gauge.py) | `PositionGauge`: centroid and scale fixed per component |

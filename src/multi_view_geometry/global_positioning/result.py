@@ -11,7 +11,7 @@ class GlobalPositions:
     Camera centers and points in a common frame, known up to a similarity.
 
     The rotations are those the rays were rotated with; positioning fixes the
-    remaining translation and scale per connected component: the positioned
+    remaining translation and scale per parallel rigid component: the positioned
     cameras of each component have their centroid at the origin and a
     root-mean-square distance of 1 from it. Components are not related to each
     other.
@@ -26,13 +26,18 @@ class GlobalPositions:
         as those with too few observations.
     is_camera_determined : BoolArray
         Whether each camera's measurements fix its position, (N,): it is
-        positioned and its directions spread over more than a line.
+        positioned, its directions spread over more than a line, and its rigid
+        component holds other cameras.
     is_point_determined : BoolArray
         Whether each point's rays fix its position, (P,): it is positioned, in
         front of its cameras where it was triangulated, and its rays spread by
         at least the minimum angle.
     camera_component_indices : IntegerArray
-        Connected component of each camera, -1 for none, (N,).
+        Parallel rigid component of each camera, -1 for none, (N,): cameras
+        whose relative positions the measurements fix, each with its own gauge.
+    is_rigidity_checked : bool
+        Whether the components are parallel rigid components; above the size
+        limit of the analysis they are the connected components.
     observation_residual_angles : Float64Array
         Angle in radians between each observation's ray and its point seen from
         its camera, (O,); NaN where either is not positioned.
@@ -59,6 +64,7 @@ class GlobalPositions:
     is_camera_determined: BoolArray
     is_point_determined: BoolArray
     camera_component_indices: IntegerArray
+    is_rigidity_checked: bool
     observation_residual_angles: Float64Array
     observation_scales: Float64Array
     direction_residual_angles: Float64Array

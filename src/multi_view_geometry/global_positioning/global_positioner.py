@@ -28,7 +28,10 @@ class GlobalPositioner:
     the direction solver minimizes their robust residuals over the positions,
     eliminating the points in each step; points the solve leaves out are
     triangulated from their rays when at least ``minimum_track_length``
-    positioned cameras see them.
+    positioned cameras see them. The parallel rigid components of the solution
+    are its gauge components: cameras that the directions do not tie together
+    are not related, and a camera alone in its component is not determined.
+    A point belongs to the component of its first camera.
 
     Parameters
     ----------
@@ -99,15 +102,11 @@ class GlobalPositioner:
         solution = solver.solve(graph, start, scales)
         camera_count = observations.camera_count
         centers = solution.positions[:camera_count]
-        components = graph.edges.component_indices
-        camera_components = components[:camera_count]
+        rigidity = parameters.rigidity
+        camera_components = rigidity.components(graph, solution.positions)
         is_solved_point = constraints.point_nodes >= 0
         points = np.full((observations.point_count, 3), np.nan)
         points[is_solved_point] = solution.positions[
-            constraints.point_nodes[is_solved_point]
-        ]
-        point_components = np.full(observations.point_count, -1, dtype=np.int64)
-        point_components[is_solved_point] = components[
             constraints.point_nodes[is_solved_point]
         ]
         is_positioned = np.all(np.isfinite(centers), axis=1)
@@ -133,13 +132,9 @@ class GlobalPositioner:
             )
             points[is_triangulable] = triangulated.points[is_triangulable]
             is_triangulated_valid = ~is_triangulable | triangulated.is_valid
-            point_components = np.where(
-                is_triangulable,
-                PositionsAssembler.point_components(
-                    observations, camera_components, is_seen
-                ),
-                point_components,
-            )
+        point_components = PositionsAssembler.point_components(
+            observations, camera_components, is_used
+        )
         is_point_determined = is_triangulated_valid & assembler.point_determination(
             observations, centers, points, is_used
         )
@@ -187,10 +182,10 @@ class GlobalPositioner:
         )
         graph = constraints.graph
         residual = self.parameters.residual.build()
-        node_components = graph.edges.component_indices
+        edge_components = camera_components[graph.sources]
         edge_factors = np.ones(graph.count)
-        has_factor = node_components[graph.sources] >= 0
-        edge_factors[has_factor] = factors[node_components[graph.sources[has_factor]]]
+        has_factor = edge_components >= 0
+        edge_factors[has_factor] = factors[edge_components[has_factor]]
         edge_scales = residual.rescaled(solution.scales, edge_factors)
         observation_angles = self._angles(
             observations.rays,
@@ -209,9 +204,11 @@ class GlobalPositioner:
         return GlobalPositions(
             centers=gauged_centers,
             points=gauged_points,
-            is_camera_determined=assembler.camera_determination(graph, centers),
+            is_camera_determined=assembler.camera_determination(graph, centers)
+            & self._is_in_group(camera_components),
             is_point_determined=is_point_determined,
             camera_component_indices=camera_components,
+            is_rigidity_checked=self.parameters.rigidity.is_analysed(graph),
             observation_residual_angles=observation_angles,
             observation_scales=self._edge_values(
                 edge_scales, constraints.observation_edges
@@ -224,6 +221,12 @@ class GlobalPositioner:
             iterations=solution.iterations,
             is_converged=solution.is_converged,
         )
+
+    @staticmethod
+    def _is_in_group(components: IntegerArray) -> BoolArray:
+        # Whether each camera shares its rigid component with another.
+        sizes = np.bincount(components[components >= 0], minlength=1)
+        return (components >= 0) & (sizes[np.maximum(components, 0)] >= 2)
 
     @staticmethod
     def _angles(rays: Float64Array, offsets: Float64Array) -> Float64Array:

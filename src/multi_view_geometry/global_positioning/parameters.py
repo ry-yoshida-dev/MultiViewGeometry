@@ -14,6 +14,7 @@ from ..triangulation import TriangulationMethod
 from .constraint_builder import ConstraintBuilder
 from .constraint_builders import PointConstraintBuilder
 from .direction_residual import DirectionResidual
+from .parallel_rigidity import ParallelRigidity
 from .position_initializer import PositionInitializer
 from .position_initializers import LinearPositionInitializer
 from .positioning_measurements import PositioningMeasurements
@@ -69,6 +70,8 @@ class GlobalPositioningParameters:
         Triangulation of the points that the solve leaves out.
     linear_solver : LinearSystemSolver, default AutomaticLinearSystemSolver()
         Solver of the reduced camera systems.
+    rigidity : ParallelRigidity, default ParallelRigidity()
+        Analysis of the parallel rigid components of the solution.
 
     Raises
     ------
@@ -92,6 +95,7 @@ class GlobalPositioningParameters:
     linear_solver: LinearSystemSolver = field(
         default_factory=AutomaticLinearSystemSolver
     )
+    rigidity: ParallelRigidity = field(default_factory=ParallelRigidity)
 
     def __post_init__(self) -> None:
         """Validate the settings."""
