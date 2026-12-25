@@ -109,7 +109,7 @@ class MahalanobisSimilarityEstimator(SimilarityEstimator):
             If there are too few pairs, they do not determine a transform, or their
             information leaves a direction of the transform undetermined.
         """
-        initial = self.initializer.solve(correspondences, constraints)
+        initial = self.initializer.initial_transform(correspondences, constraints)
         weights = correspondences.weights / np.sum(correspondences.weights)
         measured = correspondences.weights > 0.0
         source_mean = weights @ correspondences.source

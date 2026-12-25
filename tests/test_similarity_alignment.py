@@ -215,7 +215,7 @@ def test_batch_matches_single_solves() -> None:
         for seed in range(5)
     ]
     solver = ClosedFormSimilarityEstimator()
-    batch, is_valid = solver.solve_batch(
+    batch, is_valid, _ = solver.solve_batch(
         np.stack([scene.source for scene in scenes]),
         np.stack([scene.target for scene in scenes]),
         np.ones((5, 6)),
@@ -400,7 +400,7 @@ def test_batch_flags_undetermined_groups() -> None:
     solver = ClosedFormSimilarityEstimator()
     weights = np.ones((3, 6))
     weights[2] = 0.0
-    batch, is_valid = solver.solve_batch(
+    batch, is_valid, _ = solver.solve_batch(
         np.stack([scene.source, collinear, scene.source]),
         np.stack([scene.target, scene.truth.apply(collinear), scene.target]),
         weights,
@@ -415,7 +415,7 @@ def test_batch_flags_groups_whose_information_leaves_the_transform_free() -> Non
     scene = SimilarityScene.generate(7, seed=42)
     heights_only = np.zeros((7, 3, 3))
     heights_only[:, 2, 2] = 1.0
-    _, is_valid = ClosedFormSimilarityEstimator().solve_batch(
+    _, is_valid, _ = ClosedFormSimilarityEstimator().solve_batch(
         np.stack([scene.source, scene.source]),
         np.stack([scene.target, scene.target]),
         np.ones((2, 7)),
@@ -423,6 +423,32 @@ def test_batch_flags_groups_whose_information_leaves_the_transform_free() -> Non
         np.stack([np.eye(3) - heights_only, np.zeros((7, 3, 3))]),
     )
     np.testing.assert_array_equal(is_valid, [False, True])
+
+
+def test_unconverged_re_solves_are_reported() -> None:
+    truth, pairs = flat_site_with_scarce_heights()
+    hurried = ClosedFormSimilarityEstimator(imputation_iterations=2)
+    with pytest.raises(ValueError, match="converge"):
+        _ = hurried.solve(pairs, AlignmentConstraints())
+    start = hurried.initial_transform(pairs, AlignmentConstraints())
+    assert np.all(np.isfinite(start.translation))
+    assert_same(
+        MahalanobisSimilarityEstimator(initializer=hurried).solve(
+            pairs, AlignmentConstraints()
+        ),
+        truth,
+        1e-7,
+    )
+    similarities, is_valid, is_converged = hurried.solve_batch(
+        np.stack([pairs.source, pairs.source]),
+        np.stack([pairs.target, truth.apply(pairs.source)]),
+        np.ones((2, 6)),
+        AlignmentConstraints(),
+        np.stack([pairs.imputation_matrices, np.zeros((6, 3, 3))]),
+    )
+    np.testing.assert_array_equal(is_valid, [True, True])
+    np.testing.assert_array_equal(is_converged, [False, True])
+    assert_same(similarities.similarity(1), truth)
 
 
 def test_result_reports_redundancy_and_variance_factor() -> None:
@@ -549,9 +575,8 @@ def test_two_full_and_horizontal_only_pairs_are_solved() -> None:
     assert_same(result.similarity, scene.truth, 1e-7)
 
 
-@pytest.mark.parametrize("solver", SOLVERS)
-def test_scarce_heights_of_a_flat_site_are_solved(solver: SimilarityEstimator) -> None:
-    # The tilt of a flat site rests on two heights: plain imputation crawls here.
+def flat_site_with_scarce_heights() -> tuple[Similarity, PointCorrespondences]:
+    """Six points of a flat site, heights known at two of them."""
     generator = np.random.default_rng(33)
     source = np.column_stack(
         [generator.uniform(-150.0, 150.0, (6, 2)), generator.uniform(0.0, 20.0, 6)]
@@ -561,7 +586,15 @@ def test_scarce_heights_of_a_flat_site_are_solved(solver: SimilarityEstimator) -
     target[2:, 2] += 50.0
     deviations = np.full((6, 3), 0.01)
     deviations[2:, 2] = np.inf
-    pairs = PointCorrespondences.with_standard_deviations(source, target, deviations)
+    return truth, PointCorrespondences.with_standard_deviations(
+        source, target, deviations
+    )
+
+
+@pytest.mark.parametrize("solver", SOLVERS)
+def test_scarce_heights_of_a_flat_site_are_solved(solver: SimilarityEstimator) -> None:
+    # The tilt of a flat site rests on two heights: plain imputation crawls here.
+    truth, pairs = flat_site_with_scarce_heights()
     assert_same(solver.solve(pairs, AlignmentConstraints()), truth, 1e-7)
 
 

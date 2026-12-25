@@ -158,7 +158,7 @@ class SimilaritySolver(Solver[PointCorrespondences, Similarity]):
         Float64Array
             Transforms of the samples that determine one, shape (K, 13).
         """
-        similarities, is_valid = self.closed_form.solve_batch(
+        similarities, is_valid, _ = self.closed_form.solve_batch(
             CorrespondenceRows.source(samples),
             CorrespondenceRows.target(samples),
             CorrespondenceRows.weights(samples),
@@ -194,7 +194,7 @@ class SimilaritySolver(Solver[PointCorrespondences, Similarity]):
         """
         if len(rows) < self.sample_size:
             return None
-        similarities, is_valid = self.closed_form.solve_batch(
+        similarities, is_valid, _ = self.closed_form.solve_batch(
             CorrespondenceRows.source(rows)[np.newaxis],
             CorrespondenceRows.target(rows)[np.newaxis],
             (weights * CorrespondenceRows.weights(rows))[np.newaxis],

@@ -58,7 +58,7 @@ class ClosedFormSimilarityEstimator(SimilarityEstimator):
         Ratio of the second to the largest principal spread of the source or target
         points below which a free rotation is undetermined (collinear points), and
         ratio of horizontal to total spread below which a vertical-axis rotation is.
-    imputation_iterations : int, default 100
+    imputation_iterations : int, default 1000
         Largest number of accelerated cycles, three re-solves each, after filling
         the targets; unused when every target is isotropic.
     imputation_tolerance : float, default 1e-12
@@ -81,7 +81,7 @@ class ClosedFormSimilarityEstimator(SimilarityEstimator):
     scale_estimator: ScaleEstimator = ScaleEstimator.LEAST_SQUARES
     rotation_solver: NearestRotationSolver = NearestRotationSolver.SVD
     degeneracy_tolerance: float = 1e-10
-    imputation_iterations: int = 100
+    imputation_iterations: int = 1000
     imputation_tolerance: float = 1e-12
     condition_limit: float = 1e12
 
@@ -126,28 +126,43 @@ class ClosedFormSimilarityEstimator(SimilarityEstimator):
         Raises
         ------
         ValueError
-            If there are too few pairs, they do not determine a transform, or the
-            information of partial targets leaves a direction of it undetermined.
+            If there are too few pairs, they or their information do not determine a
+            transform, or the re-solves of anisotropic or partial targets have not
+            converged within ``imputation_iterations``.
         """
-        if correspondences.count < constraints.minimal_sample_size:
+        similarity, is_converged = self._solve_one(correspondences, constraints)
+        if not is_converged:
             raise ValueError(
-                f"at least {constraints.minimal_sample_size} pairs are needed, "
-                + f"got {correspondences.count}"
+                "the re-solves of the filled targets did not converge in "
+                + f"{self.imputation_iterations} cycles"
             )
-        similarities, is_valid = self.solve_batch(
-            correspondences.source[np.newaxis],
-            correspondences.target[np.newaxis],
-            correspondences.weights[np.newaxis],
-            constraints,
-            None
-            if correspondences.is_isotropic
-            else correspondences.imputation_matrices[np.newaxis],
-        )
-        if not bool(is_valid.all()):
-            raise ValueError(
-                "the pairs or their information do not determine a transform"
-            )
-        similarity = similarities.similarity(0)
+        return similarity
+
+    def initial_transform(
+        self, correspondences: PointCorrespondences, constraints: AlignmentConstraints
+    ) -> Similarity:
+        """
+        Estimate a start for refinement: `solve`, converged or not.
+
+        Parameters
+        ----------
+        correspondences : PointCorrespondences
+            Source points and measured targets with their information.
+        constraints : AlignmentConstraints
+            Which transforms are allowed.
+
+        Returns
+        -------
+        Similarity
+            The transform after the last re-solve.
+
+        Raises
+        ------
+        ValueError
+            If there are too few pairs, or they or their information do not determine
+            a transform.
+        """
+        similarity, _ = self._solve_one(correspondences, constraints)
         return similarity
 
     def solve_batch(
@@ -157,9 +172,11 @@ class ClosedFormSimilarityEstimator(SimilarityEstimator):
         weights: Float64Array,
         constraints: AlignmentConstraints,
         imputation_matrices: Float64Array | None = None,
-    ) -> tuple[Similarities, BoolArray]:
+    ) -> tuple[Similarities, BoolArray, BoolArray]:
         """
         Estimate one transform per group of weighted pairs, without validation.
+
+        Groups stop re-solving one by one as their filled targets settle.
 
         Parameters
         ----------
@@ -179,15 +196,20 @@ class ClosedFormSimilarityEstimator(SimilarityEstimator):
 
         Returns
         -------
-        tuple[Similarities, BoolArray]
-            The transforms, and whether each group determines its transform, shape
+        tuple[Similarities, BoolArray, BoolArray]
+            The transforms; whether each group determines its transform, shape
             (B,): its points span enough of space, and, for anisotropic or partial
             targets, its information determines every free parameter (see
-            ``condition_limit``). Transforms of undetermined groups are unspecified
-            but finite.
+            ``condition_limit``); and whether its re-solves converged within
+            ``imputation_iterations``, shape (B,), always for isotropic targets.
+            Transforms of undetermined groups are unspecified but finite; those of
+            unconverged ones are the last re-solve.
         """
         if imputation_matrices is None:
-            return self._solve_complete(source, target, weights, constraints)
+            similarities, is_valid = self._solve_complete(
+                source, target, weights, constraints
+            )
+            return similarities, is_valid, np.ones(len(weights), dtype=np.bool_)
         measured_fractions = np.eye(3) - imputation_matrices
         similarities, is_valid = self._solve_complete(
             source,
@@ -204,57 +226,116 @@ class ClosedFormSimilarityEstimator(SimilarityEstimator):
         tolerance = self.imputation_tolerance * np.maximum(
             spread, np.finfo(np.float64).tiny
         )
+        scales = similarities.scales.copy()
+        rotations = similarities.rotations.copy()
+        translations = similarities.translations.copy()
         filled = self._filled(similarities, source, target, imputation_matrices)
+        is_active = np.ones(len(weights), dtype=np.bool_)
         for _ in range(self.imputation_iterations):
-            once, _ = self._solve_complete(source, filled, weights, constraints)
-            first = self._filled(once, source, target, imputation_matrices)
-            twice, twice_valid = self._solve_complete(
-                source, first, weights, constraints
-            )
-            second = self._filled(twice, source, target, imputation_matrices)
-            step = first - filled
-            curvature = second - 2.0 * first + filled
-            step_norm = np.sum(step**2, axis=(1, 2))
-            curvature_norm = np.sum(curvature**2, axis=(1, 2))
-            is_curved = curvature_norm > 0.0
-            # The SqS3 step length, at least that of two plain cycles.
-            alpha = np.where(
-                is_curved,
-                np.minimum(
-                    -np.sqrt(step_norm / np.where(is_curved, curvature_norm, 1.0)),
-                    -1.0,
-                ),
-                -1.0,
-            )[:, np.newaxis, np.newaxis]
-            extrapolated = filled - 2.0 * alpha * step + alpha**2 * curvature
-            accelerated, accelerated_valid = self._solve_complete(
-                source, extrapolated, weights, constraints
-            )
-            is_accelerated = self._cost(
-                accelerated, source, target, weights, measured_fractions
-            ) <= self._cost(twice, source, target, weights, measured_fractions)
-            similarities = Similarities(
-                np.where(is_accelerated, accelerated.scales, twice.scales),
-                np.where(
-                    is_accelerated[:, np.newaxis, np.newaxis],
-                    accelerated.rotations,
-                    twice.rotations,
-                ),
-                np.where(
-                    is_accelerated[:, np.newaxis],
-                    accelerated.translations,
-                    twice.translations,
-                ),
-            )
-            is_valid = np.where(is_accelerated, accelerated_valid, twice_valid)
-            updated = self._filled(similarities, source, target, imputation_matrices)
-            change = np.max(np.abs(updated - filled), axis=(1, 2))
-            filled = updated
-            if bool(np.all(change <= tolerance)):
+            active = np.flatnonzero(is_active)
+            if len(active) == 0:
                 break
-        return similarities, is_valid & self._is_determined(
-            similarities, source, weights, measured_fractions, constraints
+            cycled, cycled_valid = self._accelerated_cycle(
+                source[active],
+                target[active],
+                filled[active],
+                weights[active],
+                constraints,
+                imputation_matrices[active],
+                measured_fractions[active],
+            )
+            scales[active] = cycled.scales
+            rotations[active] = cycled.rotations
+            translations[active] = cycled.translations
+            is_valid[active] = cycled_valid
+            updated = self._filled(
+                cycled, source[active], target[active], imputation_matrices[active]
+            )
+            change = np.max(np.abs(updated - filled[active]), axis=(1, 2))
+            filled[active] = updated
+            is_active[active] = change > tolerance[active]
+        similarities = Similarities(scales, rotations, translations)
+        return (
+            similarities,
+            is_valid
+            & self._is_determined(
+                similarities, source, weights, measured_fractions, constraints
+            ),
+            np.logical_not(is_active),
         )
+
+    def _solve_one(
+        self, correspondences: PointCorrespondences, constraints: AlignmentConstraints
+    ) -> tuple[Similarity, bool]:
+        """Return the transform of all pairs and whether its re-solves converged."""
+        if correspondences.count < constraints.minimal_sample_size:
+            raise ValueError(
+                f"at least {constraints.minimal_sample_size} pairs are needed, "
+                + f"got {correspondences.count}"
+            )
+        similarities, is_valid, is_converged = self.solve_batch(
+            correspondences.source[np.newaxis],
+            correspondences.target[np.newaxis],
+            correspondences.weights[np.newaxis],
+            constraints,
+            None
+            if correspondences.is_isotropic
+            else correspondences.imputation_matrices[np.newaxis],
+        )
+        if not bool(is_valid.all()):
+            raise ValueError(
+                "the pairs or their information do not determine a transform"
+            )
+        return similarities.similarity(0), bool(is_converged.all())
+
+    def _accelerated_cycle(
+        self,
+        source: Float64Array,
+        target: Float64Array,
+        filled: Float64Array,
+        weights: Float64Array,
+        constraints: AlignmentConstraints,
+        imputation_matrices: Float64Array,
+        measured_fractions: Float64Array,
+    ) -> tuple[Similarities, BoolArray]:
+        """Return the transforms after one SQUAREM cycle of re-solves."""
+        once, _ = self._solve_complete(source, filled, weights, constraints)
+        first = self._filled(once, source, target, imputation_matrices)
+        twice, twice_valid = self._solve_complete(source, first, weights, constraints)
+        second = self._filled(twice, source, target, imputation_matrices)
+        step = first - filled
+        curvature = second - 2.0 * first + filled
+        step_norm = np.sum(step**2, axis=(1, 2))
+        curvature_norm = np.sum(curvature**2, axis=(1, 2))
+        is_curved = curvature_norm > 0.0
+        # The SqS3 step length, at least that of two plain cycles.
+        alpha = np.where(
+            is_curved,
+            np.minimum(
+                -np.sqrt(step_norm / np.where(is_curved, curvature_norm, 1.0)), -1.0
+            ),
+            -1.0,
+        )[:, np.newaxis, np.newaxis]
+        extrapolated = filled - 2.0 * alpha * step + alpha**2 * curvature
+        accelerated, accelerated_valid = self._solve_complete(
+            source, extrapolated, weights, constraints
+        )
+        is_accelerated = self._cost(
+            accelerated, source, target, weights, measured_fractions
+        ) <= self._cost(twice, source, target, weights, measured_fractions)
+        return Similarities(
+            np.where(is_accelerated, accelerated.scales, twice.scales),
+            np.where(
+                is_accelerated[:, np.newaxis, np.newaxis],
+                accelerated.rotations,
+                twice.rotations,
+            ),
+            np.where(
+                is_accelerated[:, np.newaxis],
+                accelerated.translations,
+                twice.translations,
+            ),
+        ), np.where(is_accelerated, accelerated_valid, twice_valid)
 
     def _is_determined(
         self,
