@@ -35,9 +35,14 @@ class AlignmentResult:
     covariance : Float64Array | None
         Covariance of the free parameters implied by the information alone, shape
         (P, P), in the order of `SimilarityLinearization`: rotation increment on
-        the left, logarithmic scale, translation. ``None`` when the information
-        does not determine them. Multiply by `variance_factor` for the covariance
-        that the residuals support.
+        the left, logarithmic scale, translation, with the translation taken as the
+        transformed `reference_point`, so rotation and scale turn about it.
+        ``None`` when the information does not determine them. Multiply by
+        `variance_factor` for the covariance that the residuals support.
+    reference_point : Float64Array
+        Source point whose image the translation of ``covariance`` is: the mean of
+        the inlier source points, so Earth-centred coordinates of a small site lose
+        no precision, shape (3,).
     """
 
     similarity: Similarity
@@ -47,6 +52,7 @@ class AlignmentResult:
     observation_count: int
     constraints: AlignmentConstraints
     covariance: Float64Array | None
+    reference_point: Float64Array
 
     @classmethod
     def from_fit(
@@ -82,13 +88,14 @@ class AlignmentResult:
         """
         errors = similarity.apply(correspondences.source) - correspondences.target
         inliers = correspondences.subset(is_inlier)
+        reference_point = np.sum(inliers.source, axis=0) / max(inliers.count, 1)
         linearization = SimilarityLinearization.at(
-            inliers.source,
+            inliers.source - reference_point,
             inliers.target,
             inliers.information,
             similarity.rotation,
             similarity.scale,
-            similarity.translation,
+            similarity.apply(reference_point[np.newaxis]).reshape(3),
             constraints,
         )
         return cls(
@@ -99,6 +106,7 @@ class AlignmentResult:
             observation_count=int(np.sum(inliers.observation_counts)),
             constraints=constraints,
             covariance=linearization.covariance(condition_limit),
+            reference_point=reference_point,
         )
 
     @property
@@ -198,13 +206,10 @@ class AlignmentResult:
             raise ValueError(f"points must have shape (M, 3), got {points.shape}")
         if self.covariance is None:
             return None
-        jacobians = SimilarityLinearization.at(
-            points,
-            points,
-            np.zeros((len(points), 3, 3)),
-            self.similarity.rotation,
-            self.similarity.scale,
-            self.similarity.translation,
+        jacobians = SimilarityLinearization.jacobians_at(
+            self.similarity.scale
+            * (points - self.reference_point)
+            @ self.similarity.rotation.T,
             self.constraints,
-        ).jacobians
+        )
         return jacobians @ self.covariance @ np.swapaxes(jacobians, 1, 2)

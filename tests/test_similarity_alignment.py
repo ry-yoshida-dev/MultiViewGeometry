@@ -513,7 +513,8 @@ def test_result_covariance_matches_the_spread_of_estimates() -> None:
                 [
                     np.asarray(angle.value, dtype=np.float64),
                     [math.log(estimate.scale / scene.truth.scale)],
-                    estimate.translation - scene.truth.translation,
+                    estimate.apply(result.reference_point[np.newaxis])[0]
+                    - scene.truth.apply(result.reference_point[np.newaxis])[0],
                 ]
             )
         )
@@ -718,6 +719,30 @@ def test_point_covariances_match_the_spread_of_transformed_points() -> None:
             .align(scene.correspondences)
             .point_covariances(np.zeros(3))
         )
+
+
+@pytest.mark.parametrize("spread", [50.0, 5.0, 1.0])
+def test_precision_of_earth_centred_sites_matches_a_local_frame(spread: float) -> None:
+    generator = np.random.default_rng(43)
+    centre = np.array([-3.9e6, 3.3e6, 3.7e6])
+    local = generator.normal(0.0, spread, (10, 3))
+    target = local + generator.normal(0.0, 0.01, (10, 3))
+    sigmas = np.full(10, 0.01)
+    results = [
+        SimilarityAligner().align(
+            PointCorrespondences.with_standard_deviations(
+                local + offset, target + offset, sigmas
+            )
+        )
+        for offset in (np.zeros(3), centre)
+    ]
+    covariances = [
+        result.point_covariances(points)
+        for result, points in zip(results, (local, local + centre), strict=True)
+    ]
+    assert covariances[0] is not None
+    assert covariances[1] is not None
+    np.testing.assert_allclose(covariances[1], covariances[0], rtol=1e-6, atol=1e-16)
 
 
 def test_result_covariance_follows_the_estimator_condition_limit() -> None:
