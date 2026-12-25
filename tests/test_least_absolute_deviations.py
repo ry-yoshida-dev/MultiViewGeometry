@@ -112,6 +112,39 @@ def test_iteration_limits_are_reported() -> None:
 
 
 @pytest.mark.parametrize(
+    "solver",
+    [
+        AdmmL1Solver(is_warm_started=True),
+        AdmmL1Solver(is_penalty_adapted=True, penalty=100.0),
+        AdmmL1Solver(is_warm_started=True, is_penalty_adapted=True),
+    ],
+)
+def test_admm_options_come_close_to_the_optimum(solver: AdmmL1Solver) -> None:
+    matrix, targets = _problem(1)
+    problem = L1Problem(matrix, AutomaticLinearSystemSolver())
+    first = solver.solve(problem, targets, round_index=4)
+    assert first.duals is not None
+    assert first.duals.shape == targets.shape
+    # A second round on the residuals of the first starts from its state.
+    residuals = np.asarray(targets - matrix @ first.values, dtype=np.float64)
+    second = solver.solve(problem, residuals, round_index=4, previous=first)
+    values = first.values + second.values
+    costs = np.sum(np.abs(matrix @ values - targets), axis=0)
+    optima = [_optimal_cost(matrix, targets[:, column]) for column in range(2)]
+    np.testing.assert_allclose(costs, optima, rtol=2e-2)
+
+
+def test_residual_balancing_moves_a_poor_penalty() -> None:
+    matrix, targets = _problem(1)
+    problem = L1Problem(matrix, AutomaticLinearSystemSolver())
+    solution = AdmmL1Solver(penalty=1e4, is_penalty_adapted=True).solve(
+        problem, targets, round_index=4
+    )
+    assert solution.penalty is not None
+    assert solution.penalty < 1e4
+
+
+@pytest.mark.parametrize(
     "create",
     [
         functools.partial(AdmmL1Solver, penalty=0.0),
@@ -119,6 +152,8 @@ def test_iteration_limits_are_reported() -> None:
         functools.partial(AdmmL1Solver, absolute_tolerance=-1.0),
         functools.partial(AdmmL1Solver, relative_tolerance=math.nan),
         functools.partial(AdmmL1Solver, initial_iterations=200),
+        functools.partial(AdmmL1Solver, penalty_balance=1.0),
+        functools.partial(AdmmL1Solver, penalty_factor=math.inf),
         functools.partial(IrlsL1Solver, smoothing=0.0),
         functools.partial(IrlsL1Solver, tolerance=math.inf),
         functools.partial(IrlsL1Solver, max_iterations=0),

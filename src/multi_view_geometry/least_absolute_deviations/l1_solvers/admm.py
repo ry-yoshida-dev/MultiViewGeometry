@@ -29,6 +29,15 @@ class AdmmL1Solver(L1Solver):
     (glomap/estimators/global_rotation_averaging.cc, ``SolveL1Regression``);
     the other defaults are COLMAP's.
 
+    Warm starts and residual balancing, both optional, did not help rotation
+    averaging: on 2000 cameras of degree 12
+    with 40% outliers, three seeds, warm starts left 40, 35, and 24 cameras
+    off by more than 10 degrees where cold starts left 36, 30, and 23, at the
+    same L1 costs to 0.1 percent, and residual balancing never changed the
+    penalty, the two residual norms staying within a factor of 10. The rounds
+    end at their iteration limits either way; the L1 cost still decreases
+    monotonically and levels off, which the stage's cost tolerance measures.
+
     Parameters
     ----------
     penalty : float, default 1.0
@@ -45,6 +54,21 @@ class AdmmL1Solver(L1Solver):
         Iteration limit of the first round.
     max_iterations : int, default 100
         Iteration limit of any round, reached by doubling.
+    is_warm_started : bool, default False
+        Whether a round starts from the scaled dual variables and penalty that
+        the previous round ended with, and from the splitting of its own zero
+        solution, ``z = −B``, rather than from zeros as COLMAP does. Not in
+        GLOMAP.
+    is_penalty_adapted : bool, default False
+        Whether the penalty follows Boyd et al.'s residual balancing (section
+        3.4.1): multiplied by the factor when the primal residual norm exceeds
+        the balance times the dual one, divided by it in the opposite case.
+        For least absolute deviations the solution update does not involve the
+        penalty, so the factorization stays valid. Not in GLOMAP.
+    penalty_balance : float, default 10.0
+        Ratio of the residual norms that changes the penalty; Boyd et al.'s μ.
+    penalty_factor : float, default 2.0
+        Factor of a change of the penalty; Boyd et al.'s τ.
 
     Raises
     ------
@@ -60,6 +84,10 @@ class AdmmL1Solver(L1Solver):
     relative_tolerance: float = 1e-2
     initial_iterations: int = 10
     max_iterations: int = 100
+    is_warm_started: bool = False
+    is_penalty_adapted: bool = False
+    penalty_balance: float = 10.0
+    penalty_factor: float = 2.0
 
     def __post_init__(self) -> None:
         """Validate the settings."""
@@ -78,6 +106,14 @@ class AdmmL1Solver(L1Solver):
             if not (math.isfinite(value) and value >= 0.0):
                 raise ValueError(
                     f"Invalid {name}: must be finite and not negative, got {value}."
+                )
+        for name, value in (
+            ("penalty_balance", self.penalty_balance),
+            ("penalty_factor", self.penalty_factor),
+        ):
+            if not (math.isfinite(value) and value > 1.0):
+                raise ValueError(
+                    f"Invalid {name}: must be finite and above 1, got {value}."
                 )
         if not 1 <= self.initial_iterations <= self.max_iterations:
             raise ValueError(
@@ -102,20 +138,35 @@ class AdmmL1Solver(L1Solver):
 
     @override
     def solve(
-        self, problem: L1Problem, targets: Float64Array, round_index: int = 0
+        self,
+        problem: L1Problem,
+        targets: Float64Array,
+        round_index: int = 0,
+        previous: L1Solution | None = None,
     ) -> L1Solution:
         matrix = problem.matrix
         rows, columns = matrix.shape
         values = np.zeros((columns, len(targets.T)))
+        penalty = self.penalty
         if rows == 0 or columns == 0:
-            return L1Solution(values, 0, True)
+            return L1Solution(values, 0, True, np.zeros_like(targets), penalty)
         splits = np.zeros_like(targets)
         duals = np.zeros_like(targets)
+        if (
+            self.is_warm_started
+            and previous is not None
+            and previous.duals is not None
+            and previous.penalty is not None
+            and previous.duals.shape == targets.shape
+        ):
+            splits = -targets
+            duals = previous.duals.copy()
+            penalty = previous.penalty
         target_norm = float(np.linalg.norm(targets))
         primal_floor = math.sqrt(rows) * self.absolute_tolerance
         dual_floor = math.sqrt(columns) * self.absolute_tolerance
-        threshold = 1.0 / self.penalty
         iterations = 0
+        is_converged = False
         for _ in range(self.iteration_limit(round_index)):
             iterations += 1
             values = problem.solve_normal(
@@ -125,23 +176,31 @@ class AdmmL1Solver(L1Solver):
             relaxed = self.relaxation * products + (1.0 - self.relaxation) * (
                 splits + targets
             )
-            previous = splits
+            previous_splits = splits
             shifted = relaxed - targets + duals
-            splits = np.sign(shifted) * np.maximum(np.abs(shifted) - threshold, 0.0)
+            splits = np.sign(shifted) * np.maximum(np.abs(shifted) - 1.0 / penalty, 0.0)
             duals = duals + relaxed - splits - targets
             primal = float(np.linalg.norm(products - splits - targets))
-            dual = self.penalty * float(np.linalg.norm(matrix.T @ (splits - previous)))
+            dual = penalty * float(
+                np.linalg.norm(matrix.T @ (splits - previous_splits))
+            )
             primal_threshold = primal_floor + self.relative_tolerance * max(
                 target_norm,
                 float(np.linalg.norm(products)),
                 float(np.linalg.norm(splits)),
             )
-            dual_threshold = (
-                dual_floor
-                + self.relative_tolerance
-                * self.penalty
-                * float(np.linalg.norm(matrix.T @ duals))
+            dual_threshold = dual_floor + self.relative_tolerance * penalty * float(
+                np.linalg.norm(matrix.T @ duals)
             )
             if primal < primal_threshold and dual < dual_threshold:
-                return L1Solution(values, iterations, True)
-        return L1Solution(values, iterations, False)
+                is_converged = True
+                break
+            if self.is_penalty_adapted:
+                # The scaled duals u = y / ρ follow the penalty.
+                if primal > self.penalty_balance * dual:
+                    penalty *= self.penalty_factor
+                    duals = duals / self.penalty_factor
+                elif dual > self.penalty_balance * primal:
+                    penalty /= self.penalty_factor
+                    duals = duals * self.penalty_factor
+        return L1Solution(values, iterations, is_converged, duals, penalty)

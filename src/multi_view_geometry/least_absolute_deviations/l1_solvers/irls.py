@@ -64,9 +64,13 @@ class IrlsL1Solver(L1Solver):
 
     @override
     def solve(
-        self, problem: L1Problem, targets: Float64Array, round_index: int = 0
+        self,
+        problem: L1Problem,
+        targets: Float64Array,
+        round_index: int = 0,
+        previous: L1Solution | None = None,
     ) -> L1Solution:
-        del round_index
+        del round_index, previous
         matrix = problem.matrix
         rows, columns = matrix.shape
         values = np.zeros((columns, len(targets.T)))

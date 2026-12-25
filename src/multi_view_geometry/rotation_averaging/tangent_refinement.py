@@ -7,7 +7,7 @@ import scipy.sparse as sparse
 from array_type import BoolArray, Float64Array, IntegerArray
 from rotation import ExponentialMap
 
-from ..least_absolute_deviations import L1Problem, L1Solver
+from ..least_absolute_deviations import L1Problem, L1Solution, L1Solver
 from ..linear_algebra import LinearAlgebra
 from ..linear_systems import LinearSystemSolver
 from ..robust import RobustKernel
@@ -108,10 +108,11 @@ class TangentRefinement:
                 sparse.csr_array(sparse.diags_array(base) @ incidence),
                 self.linear_solver,
             )
+            solution: L1Solution | None = None
             targets = base[:, np.newaxis] * self._residuals(relative, estimate)
             l1_costs.append(self._l1_cost(targets))
             for round_index in range(self.l1_iterations):
-                solution = self.l1_solver.solve(problem, targets, round_index)
+                solution = self.l1_solver.solve(problem, targets, round_index, solution)
                 l1_solver_iterations += solution.iterations
                 l1_steps += 1
                 step = self._step(estimate, is_free, solution.values)

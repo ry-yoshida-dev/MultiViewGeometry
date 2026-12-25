@@ -13,7 +13,11 @@ class L1Solver(ABC):
 
     @abstractmethod
     def solve(
-        self, problem: L1Problem, targets: Float64Array, round_index: int = 0
+        self,
+        problem: L1Problem,
+        targets: Float64Array,
+        round_index: int = 0,
+        previous: L1Solution | None = None,
     ) -> L1Solution:
         """
         Minimize ``Σ |A X − B|`` over all entries, starting from ``X = 0``.
@@ -28,6 +32,9 @@ class L1Solver(ABC):
             Number of problems with the same matrix solved before this one in a
             sequence of linearizations; a solver may allow later rounds more
             iterations.
+        previous : L1Solution | None, default None
+            Solution of the previous problem of the sequence, whose state a
+            solver may start from.
 
         Returns
         -------
