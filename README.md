@@ -16,6 +16,8 @@ Residuals are angles, so divide a pixel threshold by the focal length. Each solv
 
 For many cameras, as in global structure from motion, `GlobalRotationAverager` turns relative rotations into global ones (GLOMAP: a start, then L1 and robust reweighted refinement), and `GlobalPositioner` turns the rotated rays into camera centers and points without relative scales: GLOMAP's joint positioning of cameras and points, translation averaging of relative directions followed by triangulation, or both, with BATA or LUD residuals. Both take plain arrays and report cameras they cannot determine instead of guessing them.
 
+`SimilarityAligner` fits the similarity transform that maps source points, such as a reconstruction, onto measured targets, such as GNSS fixes or control points, or another reconstruction: in closed form (Umeyama or Horn) or by maximum likelihood under each target's 3 × 3 information, with free, vertical-axis, or fixed rotation and free or fixed scale, and robustly by sample consensus with `SimilaritySolver`. Targets measured in some directions only, such as fixes without a height or levelled heights without a position, contribute those directions alone, and the result reports the redundancy, the variance factor, and the covariance of the parameters.
+
 Each choice of algorithm is one enum, with its trade-offs in the member docstrings:
 
 | Enum | Members (default first) | Used by |
@@ -33,6 +35,10 @@ Each choice of algorithm is one enum, with its trade-offs in the member docstrin
 | `RobustKernelMethod` | `SQUARED`, `HUBER`, `SOFT_L1`, `CAUCHY`, `GEMAN_MCCLURE`, `HALF_NORM` (smooth ℓ½) | `RobustKernelMethod.build`, for the `kernel` of the averaging and positioning parameters |
 | `LinearSystemMethod` | `AUTOMATIC` (dense or sparse by the predicted fill-in), `DENSE_CHOLESKY`, `SPARSE_LU`, `CONJUGATE_GRADIENT` (block-Jacobi preconditioned) | `LinearSystemMethod.build`, for the `linear_solver` of the averaging and positioning parameters |
 | `DerivativeMethod` | `ANALYTIC`, `CENTRAL_DIFFERENCE` (to verify a model's Jacobians) | `WeightedRefinement` |
+| `SimilarityMethod` | `MAHALANOBIS` (maximum likelihood under each target's information), `CLOSED_FORM` (Umeyama or Horn) | `SimilarityAligner` |
+| `ScaleEstimator` | `LEAST_SQUARES` (Umeyama, 1991), `SYMMETRIC` (Horn, 1987; inverse-consistent) | `ClosedFormSimilarityEstimator` |
+| `RotationConstraint` / `ScaleConstraint` | `FREE`, `VERTICAL_AXIS`, `FIXED` / `FREE`, `FIXED` | `AlignmentConstraints` |
+| `AlignmentDistance` | `MAHALANOBIS` (standard deviations), `EUCLIDEAN` (target units) | `SimilarityResidualCalculator`, `RobustAlignmentParameters` |
 
 ## Installation
 

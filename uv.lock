@@ -7,7 +7,7 @@ resolution-markers = [
 ]
 
 [options]
-exclude-newer = "2026-12-17T22:34:31.216609Z"
+exclude-newer = "2026-12-18T18:53:08.023386Z"
 exclude-newer-span = "P7D"
 
 [[package]]
@@ -536,7 +536,7 @@ wheels = [
 [[package]]
 name = "sample-consensus"
 version = "0.1.0"
-source = { git = "https://github.com/ry-yoshida-dev/SampleConsensus.git#2c1cb3d4df08dc590739854c6584188257136d9a" }
+source = { git = "https://github.com/ry-yoshida-dev/SampleConsensus.git#52be87dd21e89370ab87e3ebc2cfed767396e319" }
 dependencies = [
     { name = "array-sampling", extra = ["numpy"] },
     { name = "array-type" },

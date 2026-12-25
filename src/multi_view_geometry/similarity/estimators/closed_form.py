@@ -1,0 +1,331 @@
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import override
+
+import numpy as np
+from array_type import BoolArray, Float64Array
+from rotation import NearestRotationSolver, RotationMatrices, RotationVectors
+
+from ..constraints import AlignmentConstraints
+from ..estimator import SimilarityEstimator
+from ..linearization import SimilarityLinearization
+from ..point_correspondences import PointCorrespondences
+from ..rotation_constraint import RotationConstraint
+from ..scale_constraint import ScaleConstraint
+from ..scale_estimator import ScaleEstimator
+from ..transform import Similarity
+from ..transforms import Similarities
+
+# Spreads below this fraction of the squared magnitudes are rounding noise of centering.
+_ROUNDING_SPREAD = (64.0 * float(np.finfo(np.float64).eps)) ** 2
+
+
+@dataclass(frozen=True)
+class ClosedFormSimilarityEstimator(SimilarityEstimator):
+    """
+    Weighted closed-form alignment: Umeyama's or Horn's method under constraints.
+
+    Each pair is weighted by its mean information over the directions its target
+    measures (see `PointCorrespondences.weights`), so the solution is exact for
+    information that is isotropic within those directions. Directions a target does
+    not measure, such as the height of a GPS fix without altitude or the position of a
+    levelled benchmark, are filled from the transform itself and re-solved, an
+    expectation-maximization on the missing components that converges to the fit of
+    the measured components alone: a partial target pulls the solution only where it
+    was measured, whatever placeholder it holds elsewhere. The free rotation comes
+    from Rotation's weighted Wahba solver (SVD for Kabsch–Umeyama, quaternion for
+    Horn), the rotation about a vertical axis from the angle of the weighted
+    horizontal cross-covariance, and the scale from `ScaleEstimator`. Every step is
+    batched, so thousands of minimal samples are solved in one call (see
+    `solve_batch`).
+
+    Parameters
+    ----------
+    scale_estimator : ScaleEstimator, default ScaleEstimator.LEAST_SQUARES
+        How a free scale is estimated.
+    rotation_solver : NearestRotationSolver, default NearestRotationSolver.SVD
+        Decomposition that finds a free rotation.
+    degeneracy_tolerance : float, default 1e-10
+        Ratio of the second to the largest principal spread of the source or target
+        points below which a free rotation is undetermined (collinear points), and
+        ratio of horizontal to total spread below which a vertical-axis rotation is.
+    imputation_iterations : int, default 100
+        Largest number of re-solves after filling the unmeasured directions of the
+        targets; unused when every target is fully measured.
+    imputation_tolerance : float, default 1e-12
+        Largest change of the filled targets, relative to the spread of the targets,
+        at which the re-solves stop.
+    condition_limit : float, default 1e12
+        Largest condition number of the equilibrated normal matrix for which the
+        covariance of a fit by this estimator is reported (see `AlignmentResult`).
+
+    Raises
+    ------
+    ValueError
+        If ``degeneracy_tolerance`` is not within [0, 1), ``imputation_iterations`` is
+        negative, ``imputation_tolerance`` is not positive, or ``condition_limit`` is
+        not greater than 1.
+    """
+
+    scale_estimator: ScaleEstimator = ScaleEstimator.LEAST_SQUARES
+    rotation_solver: NearestRotationSolver = NearestRotationSolver.SVD
+    degeneracy_tolerance: float = 1e-10
+    imputation_iterations: int = 100
+    imputation_tolerance: float = 1e-12
+    condition_limit: float = 1e12
+
+    def __post_init__(self) -> None:
+        """Validate the settings."""
+        if not 0.0 <= self.degeneracy_tolerance < 1.0:
+            raise ValueError(
+                f"degeneracy_tolerance must be within [0, 1), got {self.degeneracy_tolerance}"
+            )
+        if self.imputation_iterations < 0:
+            raise ValueError(
+                f"imputation_iterations must not be negative, got {self.imputation_iterations}"
+            )
+        if not self.imputation_tolerance > 0.0:
+            raise ValueError(
+                f"imputation_tolerance must be positive, got {self.imputation_tolerance}"
+            )
+        if not (np.isfinite(self.condition_limit) and self.condition_limit > 1.0):
+            raise ValueError(
+                f"condition_limit must be finite and greater than 1, got {self.condition_limit}"
+            )
+
+    @override
+    def solve(
+        self, correspondences: PointCorrespondences, constraints: AlignmentConstraints
+    ) -> Similarity:
+        """
+        Estimate the transform from all pairs in closed form.
+
+        Parameters
+        ----------
+        correspondences : PointCorrespondences
+            Source points and measured targets with their information.
+        constraints : AlignmentConstraints
+            Which transforms are allowed.
+
+        Returns
+        -------
+        Similarity
+            The transform from source to target.
+
+        Raises
+        ------
+        ValueError
+            If there are too few pairs, they do not determine a transform, or the
+            information of partial targets leaves a direction of it undetermined.
+        """
+        if correspondences.count < constraints.minimal_sample_size:
+            raise ValueError(
+                f"at least {constraints.minimal_sample_size} pairs are needed, "
+                + f"got {correspondences.count}"
+            )
+        similarities, is_valid = self.solve_batch(
+            correspondences.source[np.newaxis],
+            correspondences.target[np.newaxis],
+            correspondences.weights[np.newaxis],
+            constraints,
+            None
+            if correspondences.is_complete
+            else correspondences.unmeasured_projectors[np.newaxis],
+        )
+        if not bool(is_valid.all()):
+            raise ValueError("the pairs do not determine a transform")
+        similarity = similarities.similarity(0)
+        if not correspondences.is_complete:
+            linearization = SimilarityLinearization.at(
+                correspondences.source - np.mean(correspondences.source, axis=0),
+                correspondences.target,
+                correspondences.information,
+                similarity.rotation,
+                similarity.scale,
+                similarity.translation,
+                constraints,
+            )
+            if linearization.equilibrated_normal(self.condition_limit) is None:
+                raise ValueError(
+                    "the information of the pairs does not determine the transform"
+                )
+        return similarity
+
+    def solve_batch(
+        self,
+        source: Float64Array,
+        target: Float64Array,
+        weights: Float64Array,
+        constraints: AlignmentConstraints,
+        unmeasured_projectors: Float64Array | None = None,
+    ) -> tuple[Similarities, BoolArray]:
+        """
+        Estimate one transform per group of weighted pairs, without validation.
+
+        Parameters
+        ----------
+        source : Float64Array
+            Source points, shape (B, M, 3).
+        target : Float64Array
+            Target points, shape (B, M, 3).
+        weights : Float64Array
+            Non-negative weights, shape (B, M).
+        constraints : AlignmentConstraints
+            Which transforms are allowed.
+        unmeasured_projectors : Float64Array | None, default None
+            Projectors of the targets onto their unmeasured directions, shape
+            (B, M, 3, 3), whose components are filled from the transform and
+            re-solved; ``None`` when every target is fully measured.
+
+        Returns
+        -------
+        tuple[Similarities, BoolArray]
+            The transforms, and whether each group determines its transform, shape
+            (B,). Transforms of undetermined groups are unspecified but finite.
+        """
+        similarities, is_valid = self._solve_complete(
+            source, target, weights, constraints
+        )
+        if unmeasured_projectors is None:
+            return similarities, is_valid
+        spread = np.sqrt(
+            np.mean(
+                np.sum((target - np.mean(target, axis=1, keepdims=True)) ** 2, axis=2),
+                axis=1,
+            )
+        )
+        tolerance = self.imputation_tolerance * np.maximum(
+            spread, np.finfo(np.float64).tiny
+        )
+        filled = target
+        for _ in range(self.imputation_iterations):
+            gaps = similarities.apply_each(source) - target
+            updated = target + (unmeasured_projectors @ gaps[..., np.newaxis])[..., 0]
+            change = np.max(np.abs(updated - filled), axis=(1, 2))
+            filled = updated
+            similarities, is_valid = self._solve_complete(
+                source, filled, weights, constraints
+            )
+            if bool(np.all(change <= tolerance)):
+                break
+        return similarities, is_valid
+
+    def _solve_complete(
+        self,
+        source: Float64Array,
+        target: Float64Array,
+        weights: Float64Array,
+        constraints: AlignmentConstraints,
+    ) -> tuple[Similarities, BoolArray]:
+        """Return the closed-form transform of each group of fully measured pairs."""
+        total = np.sum(weights, axis=1)
+        is_valid = total > 0.0
+        normalized = weights / np.where(is_valid, total, 1.0)[:, np.newaxis]
+        source_mean = np.sum(normalized[:, :, np.newaxis] * source, axis=1)
+        target_mean = np.sum(normalized[:, :, np.newaxis] * target, axis=1)
+        source_centered = source - source_mean[:, np.newaxis]
+        target_centered = target - target_mean[:, np.newaxis]
+        source_spread = np.sum(normalized * np.sum(source_centered**2, axis=2), axis=1)
+        target_spread = np.sum(normalized * np.sum(target_centered**2, axis=2), axis=1)
+        rotations, is_determined = self._rotations(
+            source_centered, target_centered, normalized, is_valid, constraints
+        )
+        is_valid &= is_determined
+        rotated = source_centered @ np.swapaxes(rotations, 1, 2)
+        match constraints.scale:
+            case ScaleConstraint.FIXED:
+                scales = np.full(len(weights), constraints.fixed_scale)
+            case ScaleConstraint.FREE:
+                magnitude = np.sum(normalized * np.sum(source**2, axis=2), axis=1)
+                is_spread = source_spread > _ROUNDING_SPREAD * magnitude
+                is_valid &= is_spread
+                spread = np.where(is_spread, source_spread, 1.0)
+                match self.scale_estimator:
+                    case ScaleEstimator.LEAST_SQUARES:
+                        correlation = np.sum(
+                            normalized * np.sum(rotated * target_centered, axis=2),
+                            axis=1,
+                        )
+                        scales = correlation / spread
+                    case ScaleEstimator.SYMMETRIC:
+                        scales = np.sqrt(
+                            np.where(is_spread, target_spread, 1.0) / spread
+                        )
+                is_positive = np.isfinite(scales) & (scales > 0.0)
+                is_valid &= is_positive
+                scales = np.where(is_positive, scales, 1.0)
+        translations = target_mean - scales[:, np.newaxis] * (
+            rotations @ source_mean[:, :, np.newaxis]
+        ).reshape(-1, 3)
+        return Similarities(scales, rotations, translations), is_valid
+
+    def _rotations(
+        self,
+        source: Float64Array,
+        target: Float64Array,
+        weights: Float64Array,
+        is_valid: BoolArray,
+        constraints: AlignmentConstraints,
+    ) -> tuple[Float64Array, BoolArray]:
+        """Return the optimal rotation of each group of centered pairs and its validity."""
+        count = len(weights)
+        match constraints.rotation:
+            case RotationConstraint.FIXED:
+                rotations = np.broadcast_to(
+                    constraints.fixed_rotation, (count, 3, 3)
+                ).copy()
+                return rotations, np.ones(count, dtype=np.bool_)
+            case RotationConstraint.VERTICAL_AXIS:
+                return self._vertical_rotations(
+                    source, target, weights, constraints.vertical_axis
+                )
+            case RotationConstraint.FREE:
+                is_determined = self._is_spread_in_plane(source, weights) & (
+                    self._is_spread_in_plane(target, weights)
+                )
+                usable = is_valid & is_determined
+                safe_weights = np.where(usable[:, np.newaxis], weights, 1.0)
+                aligned = RotationMatrices.align_vectors(
+                    source, target, safe_weights, solver=self.rotation_solver
+                )
+                return np.asarray(aligned.value, dtype=np.float64), is_determined
+
+    def _is_spread_in_plane(
+        self, points: Float64Array, weights: Float64Array
+    ) -> BoolArray:
+        """Whether the centered points of each group span at least a plane."""
+        scatter = np.swapaxes(points, 1, 2) @ (weights[:, :, np.newaxis] * points)
+        eigenvalues = np.linalg.eigvalsh(scatter)
+        return eigenvalues[:, 1] > self.degeneracy_tolerance * eigenvalues[:, 2]
+
+    def _vertical_rotations(
+        self,
+        source: Float64Array,
+        target: Float64Array,
+        weights: Float64Array,
+        axis: Float64Array,
+    ) -> tuple[Float64Array, BoolArray]:
+        """Return the optimal rotations about a shared axis and their validity."""
+        source_horizontal = source - (source @ axis)[:, :, np.newaxis] * axis
+        target_horizontal = target - (target @ axis)[:, :, np.newaxis] * axis
+        cosine_sum = np.sum(
+            weights * np.sum(source_horizontal * target_horizontal, axis=2), axis=1
+        )
+        sine_sum = np.sum(
+            weights * (np.cross(source_horizontal, target_horizontal) @ axis), axis=1
+        )
+        is_determined = np.ones(len(weights), dtype=np.bool_)
+        for points, horizontal in (
+            (source, source_horizontal),
+            (target, target_horizontal),
+        ):
+            spread = np.sum(weights * np.sum(points**2, axis=2), axis=1)
+            horizontal_spread = np.sum(weights * np.sum(horizontal**2, axis=2), axis=1)
+            is_determined &= horizontal_spread > self.degeneracy_tolerance * spread
+        is_determined &= np.hypot(cosine_sum, sine_sum) > 0.0
+        angles = np.arctan2(sine_sum, cosine_sum)
+        rotations = RotationMatrices.from_rotation(
+            RotationVectors(value=angles[:, np.newaxis] * axis)
+        )
+        return np.asarray(rotations.value, dtype=np.float64), is_determined

@@ -15,6 +15,11 @@ Pytest suite for the `multi_view_geometry` package. Synthetic scenes cover ordin
 | [test_absolute_pose.py](test_absolute_pose.py) | P3P solutions of each method in generic, narrow, far, and degenerate scenes, residuals, retraction, and consensus with outliers |
 | [test_homography.py](test_homography.py) | Minimal and linear homographies in generic, fronto-parallel, oblique, wide-angle, and pure-rotation scenes, screening, both distances, consensus with outliers, and both decompositions |
 | [test_triangulation.py](test_triangulation.py) | Intersections and angular costs of each method, ray groups, triangulation angles, consensus, weighted solutions, and batched triangulation |
+| [similarity_scene.py](similarity_scene.py) | A random similarity with source points and anisotropically noisy targets |
+| [world_points.py](world_points.py) | `WorldPoints`: points that follow a transform of the world |
+| [test_similarity_transform.py](test_similarity_transform.py) | Inverse, composition, batches, posed objects, and validation of similarity transforms |
+| [test_similarity_alignment.py](test_similarity_alignment.py) | Closed-form and Mahalanobis estimates under constraints, partial targets, conditioning, units, and the precision of the result |
+| [test_similarity_consensus.py](test_similarity_consensus.py) | Robust alignment with every evaluator, distance, and sampling, rows, screening, and degenerate samples |
 | [multi_view_scenes.py](multi_view_scenes.py) | Many-camera scenes: rotations, camera graphs, relative rotations, positioning scenes, and gauge-free errors |
 | [test_rotation_averaging.py](test_rotation_averaging.py) | Exact recovery, noise, outliers, components, starts, refinement, and validation of rotation averaging |
 | [test_global_positioning.py](test_global_positioning.py) | Exact recovery, noise, outlier rays and directions, degenerate and disconnected scenes, short tracks, the solver, and validation of each positioning method |

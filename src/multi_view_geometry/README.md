@@ -12,6 +12,7 @@ Ray-based geometry of calibrated cameras: input data, poses, the shared weighted
 | [absolute_pose/](absolute_pose/README.md) | Camera pose from rays to known points |
 | [homography/](homography/README.md) | Homographies of planar scenes and pure rotations, and their split into poses |
 | [triangulation/](triangulation/README.md) | Points from rays of several views |
+| [similarity/](similarity/README.md) | Similarity transforms between point sets, estimated in closed form, by maximum likelihood, or robustly |
 | [rotation_averaging/](rotation_averaging/README.md) | Global rotations from relative rotations |
 | [global_positioning/](global_positioning/README.md) | Camera centers and points from rotated rays and relative directions |
 | [focal_calibration/](focal_calibration/README.md) | Focal lengths of many cameras from the fundamental matrices of their pairs |
