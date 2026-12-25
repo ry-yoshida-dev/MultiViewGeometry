@@ -25,8 +25,13 @@ class FocalCalibrator:
     that moved by more than the ratio from its start is discarded for the start,
     and pairs whose residual norm at the result exceeds the maximum are flagged
     as inconsistent. The defaults are GLOMAP's but for one check GLOMAP does not
-    make: a refined focal length is also discarded when the pairs leave it
-    uncertain. When the optical axes of the cameras meet in one point, as when
+    make, a refined focal length is also discarded when the pairs leave it
+    uncertain, and for a tighter stop: with GLOMAP's function tolerance of 1e-5
+    and limit of 100, a ring of 10 cameras with one start off by a factor of
+    0.14 to 5 stopped on the flat tail of the Cauchy loss short of the true
+    focal length for most such starts, and which ones depended on the BLAS
+    rounding; with 1e-8 every start reached it within 220 residual
+    evaluations. When the optical axes of the cameras meet in one point, as when
     every camera of a ring fixates the same center, the fundamental matrices do
     not determine the focal lengths (Bougnoux, 1998); on such a ring of 60
     cameras with a true focal length of 700 pixels the robust problem reached
@@ -39,12 +44,12 @@ class FocalCalibrator:
     ----------
     loss_scale : float, default 1e-2
         Scale of the Cauchy loss of the residuals. GLOMAP's.
-    max_iterations : int, default 100
+    max_iterations : int, default 1000
         Largest number of residual evaluations of the trust-region solver,
-        each at most one iteration; GLOMAP's ``max_num_iterations`` of 100
-        counts Ceres iterations, so the limit here is at least as strict.
-    function_tolerance : float, default 1e-5
-        Relative decrease of the cost below which the solver stops. GLOMAP's.
+        each at most one iteration. GLOMAP's ``max_num_iterations`` is 100.
+    function_tolerance : float, default 1e-8
+        Relative decrease of the cost below which the solver stops. GLOMAP's
+        is 1e-5, which stops early on starts far from the focal length.
     smallest_focal : float, default 1e-3
         Lower bound of the focal lengths in pixels. GLOMAP's.
     max_change_ratio : float, default 10.0
@@ -66,8 +71,8 @@ class FocalCalibrator:
     """
 
     loss_scale: float = 1e-2
-    max_iterations: int = 100
-    function_tolerance: float = 1e-5
+    max_iterations: int = 1000
+    function_tolerance: float = 1e-8
     smallest_focal: float = 1e-3
     max_change_ratio: float = 10.0
     max_residual: float = 2.0

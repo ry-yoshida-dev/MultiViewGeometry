@@ -162,6 +162,23 @@ def test_refinements_beyond_the_ratio_are_discarded() -> None:
     assert np.sum(result.is_refined) == 9
 
 
+@pytest.mark.parametrize(
+    "start", [100.0, 150.0, 200.0, 250.0, 300.0, 400.0, 1400.0, 2100.0, 3500.0]
+)
+def test_a_start_far_from_the_focal_length_reaches_it(start: float) -> None:
+    # The Cauchy loss is flat far from the minimum, where a loose function
+    # tolerance stops the solver early at a point that depends on rounding.
+    fundamentals, pairs, principal_points, _ = _ring(10, np.random.default_rng(2))
+    starts = np.full(10, 700.0)
+    starts[3] = start
+    result = FocalCalibrator().calibrate(
+        fundamentals, pairs, principal_points, starts, np.zeros(10, dtype=np.bool_)
+    )
+    assert result.is_converged
+    assert np.all(result.is_refined)
+    np.testing.assert_allclose(result.focals, 700.0, rtol=1e-6)
+
+
 def test_an_inconsistent_pair_is_flagged() -> None:
     fundamentals, pairs, principal_points, focals = _ring(12, np.random.default_rng(3))
     fundamentals[5] = np.random.default_rng(9).normal(size=(3, 3)) * float(
