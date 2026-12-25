@@ -21,7 +21,8 @@ class DenseCholeskyLinearSystemSolver(LinearSystemSolver):
     Exact to rounding, with time cubic and memory quadratic in the size, which
     beats sparse factorizations on small systems and on systems whose sparse
     factors fill in. A matrix that is only positive semidefinite gets the
-    minimum-norm least-squares solution instead.
+    minimum-norm least-squares solution instead, marked ``is_singular`` so that
+    the caller can tell.
     """
 
     @override
@@ -42,7 +43,7 @@ class DenseCholeskyLinearSystemSolver(LinearSystemSolver):
             )
         least_squares = np.linalg.lstsq(dense, right_hand_sides, rcond=None)
         return LinearSystemSolution(
-            np.asarray(least_squares[0], dtype=np.float64), True, 0
+            np.asarray(least_squares[0], dtype=np.float64), True, 0, is_singular=True
         )
 
     @override
@@ -68,5 +69,5 @@ class DenseCholeskyLinearSystemSolver(LinearSystemSolver):
             return solve_factorized
         inverse = np.asarray(np.linalg.pinv(dense, hermitian=True), dtype=np.float64)
         return lambda right_hand_sides: LinearSystemSolution(
-            inverse @ right_hand_sides, True, 0
+            inverse @ right_hand_sides, True, 0, is_singular=True
         )

@@ -71,6 +71,12 @@ def test_factorized_semidefinite_systems_get_least_squares_solutions() -> None:
     right_hand_sides = np.array([[1.0], [-1.0], [0.0], [2.0], [-2.0]])
     solution = DenseCholeskyLinearSystemSolver().factorized(singular)(right_hand_sides)
     np.testing.assert_allclose(singular @ solution.values, right_hand_sides, atol=1e-10)
+    assert solution.is_singular
+    assert (
+        not DenseCholeskyLinearSystemSolver()
+        .factorized(laplacian)(right_hand_sides)
+        .is_singular
+    )
 
 
 def test_prepared_sparse_ordering_is_reused_for_new_values() -> None:
@@ -123,6 +129,7 @@ def test_a_semidefinite_matrix_gets_a_least_squares_solution() -> None:
         matrix, np.array([[1.0], [-1.0]])
     )
     np.testing.assert_allclose(solution.values, [[0.5], [-0.5]])
+    assert solution.is_singular
 
 
 def test_automatic_choice_follows_the_envelope() -> None:

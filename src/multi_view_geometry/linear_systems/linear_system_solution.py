@@ -20,8 +20,13 @@ class LinearSystemSolution:
     iterations : int
         Iterations of an iterative solver, summed over the columns; 0 for direct
         solvers.
+    is_singular : bool, default False
+        Whether the matrix turned out not to be positive definite and the
+        solutions are the minimum-norm least-squares ones, which only the dense
+        Cholesky solver returns; the others assume definiteness.
     """
 
     values: Float64Array
     is_converged: bool
     iterations: int
+    is_singular: bool = False
