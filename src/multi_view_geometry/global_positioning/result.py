@@ -58,7 +58,9 @@ class GlobalPositions:
     iterations : int
         Solver steps taken.
     is_converged : bool
-        Whether a tolerance stopped the solver, rather than its iteration limit.
+        Whether a tolerance stopped the solver on the measurements left in the
+        solve, rather than its iteration limit, a vanishing trust region, or an
+        inexact linear solve; see the package README.
     """
 
     centers: Float64Array

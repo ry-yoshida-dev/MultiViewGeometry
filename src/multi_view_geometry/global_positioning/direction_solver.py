@@ -14,6 +14,7 @@ from .direction_graph import DirectionGraph
 from .direction_residual_function import DirectionResidualFunction
 from .direction_solution import DirectionSolution
 from .direction_step import DirectionStep
+from .measurement_rejection import MeasurementRejection
 
 INITIAL_TRUST_RADIUS = 1e4
 """Initial trust region radius, the inverse of the first damping; Ceres' default."""
@@ -84,6 +85,9 @@ class DirectionSolver:
         Solver of the reduced systems; an iterative one solves each step to its
         forcing tolerance, and the solution is not converged if a step's solve
         did not reach it.
+    rejection : MeasurementRejection | None
+        Measurements that leave the solve while they stay inconsistent with
+        it; None keeps every measurement, as GLOMAP does.
     """
 
     residual: DirectionResidualFunction
@@ -94,6 +98,7 @@ class DirectionSolver:
     gradient_tolerance: float
     is_scale_projected: bool
     linear_solver: LinearSystemSolver
+    rejection: MeasurementRejection | None
 
     def solve(
         self, graph: DirectionGraph, positions: Float64Array, scales: Float64Array
@@ -114,6 +119,16 @@ class DirectionSolver:
         -------
         DirectionSolution
             Positions, scales, cost, and how the solver stopped.
+
+        Notes
+        -----
+        Measurements that leave the solve no longer count in the cost, and a
+        node without measurements left is not positioned. The solution is
+        converged when a tolerance stopped the solver on the measurements left,
+        rather than its iteration limit, a vanishing trust region, or an
+        inexact linear solve; with outliers and without rejection this rarely
+        happens within GLOMAP's 100 steps, since points keep sliding away (see
+        :class:`MeasurementRejection`).
         """
         is_fixed_node = graph.fixed_nodes()
         is_active = graph.edges.degrees > 0
@@ -123,7 +138,10 @@ class DirectionSolver:
         current_scales = self._projected(
             graph, current_positions, scales, is_fixed_scale
         )
-        cost = self.cost(graph, current_positions, current_scales)
+        weights = graph.weights.copy()
+        is_used = np.ones(graph.count, dtype=np.bool_)
+        inconsistent_steps = np.zeros(graph.count, dtype=np.int64)
+        cost = self.cost(graph, current_positions, current_scales, weights)
         radius = INITIAL_TRUST_RADIUS
         decrease_factor = 2.0
         iterations = 0
@@ -137,6 +155,7 @@ class DirectionSolver:
                 1.0 / radius,
                 is_fixed_node,
                 is_fixed_scale,
+                weights,
             )
             if step.gradient_norm <= self.gradient_tolerance:
                 is_converged = True
@@ -150,7 +169,9 @@ class DirectionSolver:
                 current_scales + step.scales,
                 is_fixed_scale,
             )
-            candidate_cost = self.cost(graph, candidate_positions, candidate_scales)
+            candidate_cost = self.cost(
+                graph, candidate_positions, candidate_scales, weights
+            )
             actual = cost - candidate_cost
             predicted = step.predicted_decrease
             ratio = actual / predicted if predicted > 0.0 else -1.0
@@ -176,15 +197,40 @@ class DirectionSolver:
                     or size <= PARAMETER_TOLERANCE * (norm + PARAMETER_TOLERANCE)
                     or cost == 0.0
                 )
+                rejection = self.rejection
+                if rejection is not None:
+                    is_inconsistent = (
+                        rejection.inconsistencies(graph, current_positions, is_used)
+                        & is_used
+                        & ~is_fixed_scale
+                    )
+                    inconsistent_steps = np.where(
+                        is_inconsistent, inconsistent_steps + 1, 0
+                    )
+                    is_dropped = inconsistent_steps >= rejection.step_count
+                    if np.any(is_dropped):
+                        is_used &= ~is_dropped
+                        inconsistent_steps[is_dropped] = 0
+                        weights = np.where(is_used, graph.weights, 0.0)
+                        cost = self.cost(
+                            graph, current_positions, current_scales, weights
+                        )
+                        is_converged = False
             else:
                 radius /= decrease_factor
                 decrease_factor *= 2.0
                 if radius < 1.0 / _DIAGONAL_RANGE[1]:
                     break
-        current_positions[~is_active] = np.nan
+        node_count = graph.node_count
+        has_used = (
+            np.bincount(graph.sources[is_used], minlength=node_count)
+            + np.bincount(graph.targets[is_used], minlength=node_count)
+        ) > 0
+        current_positions[~(is_active & has_used)] = np.nan
         return DirectionSolution(
             positions=current_positions,
             scales=current_scales,
+            is_used=is_used,
             cost=cost,
             iterations=iterations,
             is_converged=is_converged and is_solved,
@@ -203,7 +249,11 @@ class DirectionSolver:
         return is_fixed_scale
 
     def cost(
-        self, graph: DirectionGraph, positions: Float64Array, scales: Float64Array
+        self,
+        graph: DirectionGraph,
+        positions: Float64Array,
+        scales: Float64Array,
+        weights: Float64Array | None = None,
     ) -> float:
         """
         Return the robust cost ``Σ w ρ(|r|²) / 2`` of positions and scales.
@@ -216,11 +266,15 @@ class DirectionSolver:
             Positions of all nodes, (node_count, 3).
         scales : Float64Array
             Scales of all measurements, (E,).
+        weights : Float64Array | None, default None
+            Weight of each measurement, (E,), zero for those left out; the
+            graph's weights if None.
         """
         differences = positions[graph.targets] - positions[graph.sources]
         residuals = self.residual.residuals(graph.directions, differences, scales)
         squared = LinearAlgebra.dot(residuals, residuals)
-        return 0.5 * float(np.sum(graph.weights * self.kernel.costs(squared)))
+        used_weights = graph.weights if weights is None else weights
+        return 0.5 * float(np.sum(used_weights * self.kernel.costs(squared)))
 
     def step(
         self,
@@ -230,6 +284,7 @@ class DirectionSolver:
         damping: float,
         is_fixed_node: BoolArray,
         is_fixed_scale: BoolArray,
+        weights: Float64Array | None = None,
     ) -> DirectionStep:
         """
         Return the damped step at positions and scales, with its predicted decrease.
@@ -248,6 +303,9 @@ class DirectionSolver:
             Whether each node's position is held, (node_count,).
         is_fixed_scale : BoolArray
             Whether each scale is held, (E,).
+        weights : Float64Array | None, default None
+            Weight of each measurement, (E,), zero for those left out; the
+            graph's weights if None.
         """
         graph = laplacian.graph
         sources, targets = graph.sources, graph.targets
@@ -255,7 +313,9 @@ class DirectionSolver:
         differences = positions[targets] - positions[sources]
         residuals = self.residual.residuals(graph.directions, differences, scales)
         squared = LinearAlgebra.dot(residuals, residuals)
-        weights = graph.weights * self.kernel.weights(squared)
+        weights = (graph.weights if weights is None else weights) * self.kernel.weights(
+            squared
+        )
         scale_jacobians = self.residual.scale_jacobians(graph.directions, differences)
         factors = self.residual.position_factors(scales)
         # Normal equations per measurement: scale block h, its coupling c with x_b

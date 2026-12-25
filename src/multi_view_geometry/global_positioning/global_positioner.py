@@ -58,6 +58,7 @@ class GlobalPositioner:
             gradient_tolerance=parameters.gradient_tolerance,
             is_scale_projected=parameters.is_scale_projected,
             linear_solver=parameters.linear_solver,
+            rejection=parameters.rejection,
         )
 
     def position(
@@ -108,18 +109,20 @@ class GlobalPositioner:
             graph, solution.positions, parameters.minimum_spread_angle
         )
         camera_components = rigid_components.labels
-        is_solved_point = constraints.point_nodes >= 0
         points = np.full((observations.point_count, 3), np.nan)
-        points[is_solved_point] = solution.positions[
-            constraints.point_nodes[is_solved_point]
-        ]
+        is_in_solve = constraints.point_nodes >= 0
+        points[is_in_solve] = solution.positions[constraints.point_nodes[is_in_solve]]
+        is_solved_point = np.all(np.isfinite(points), axis=1)
         is_positioned = np.all(np.isfinite(centers), axis=1)
         is_triangulable = self._triangulable(
             observations, is_positioned, ~is_solved_point
         )
-        is_used = (constraints.observation_edges >= 0) | is_triangulable[
-            observations.point_indices
-        ] & is_positioned[observations.camera_indices]
+        observation_edges = constraints.observation_edges
+        is_used = (observation_edges >= 0) & solution.is_used[
+            np.maximum(observation_edges, 0)
+        ] | is_triangulable[observations.point_indices] & is_positioned[
+            observations.camera_indices
+        ]
         assembler = PositionsAssembler(parameters.minimum_spread_angle)
         is_triangulated_valid = np.ones(observations.point_count, dtype=np.bool_)
         if np.any(is_triangulable):
@@ -191,7 +194,9 @@ class GlobalPositioner:
         edge_factors = np.ones(graph.count)
         has_factor = edge_components >= 0
         edge_factors[has_factor] = factors[edge_components[has_factor]]
-        edge_scales = residual.rescaled(solution.scales, edge_factors)
+        edge_scales = np.where(
+            solution.is_used, residual.rescaled(solution.scales, edge_factors), np.nan
+        )
         observation_angles = self._angles(
             observations.rays,
             gauged_points[observations.point_indices]

@@ -4,6 +4,8 @@
 
 Camera centers and points from rotated rays, without relative scales: GLOMAP's joint positioning of cameras and points (Pan et al., 2024), translation averaging of relative directions followed by triangulation, or both, with the residuals of BATA (Zhuang et al., 2018) or LUD (Özyeşil and Singer, 2015).
 
+A result is converged when a tolerance stopped the solver on the measurements left in the solve, rather than its iteration limit, a vanishing trust region, or an inexact linear solve. With outlier rays and without rejection this rarely happens within GLOMAP's 100 steps, since points keep sliding away; with rejection the solve may still stop at the limit while the cost creeps along a flat valley, and the result is then as usable as GLOMAP's.
+
 ## Components
 
 | Component | Description |
@@ -22,6 +24,7 @@ Camera centers and points from rotated rays, without relative scales: GLOMAP's j
 | [direction_residual.py](direction_residual.py) | `DirectionResidual`: choice of the BATA or LUD residual |
 | [direction_residual_function.py](direction_residual_function.py) | `DirectionResidualFunction`: interface of the residual forms |
 | [direction_residual_functions/](direction_residual_functions/README.md) | The BATA and LUD residuals |
+| [measurement_rejection.py](measurement_rejection.py) | `MeasurementRejection`: rays to points that leave the solve while inconsistent, so that points cannot escape along outliers |
 | [direction_solver.py](direction_solver.py) | `DirectionSolver`: robust Levenberg-Marquardt over positions and scales |
 | [direction_step.py](direction_step.py) | `DirectionStep`: one clipped step with its predicted decrease and the projected gradient |
 | [direction_solution.py](direction_solution.py) | `DirectionSolution`: positions, scales, cost, and convergence |

@@ -15,6 +15,7 @@ from multi_view_geometry import (
     GlobalPositions,
     HuberRobustKernel,
     LinearPositionInitializer,
+    MeasurementRejection,
     ObservationRays,
     PointAndCameraConstraintBuilder,
     PositioningMeasurements,
@@ -428,6 +429,7 @@ def test_eliminating_points_matches_keeping_them() -> None:
         1e-10,
         True,
         AutomaticLinearSystemSolver(),
+        None,
     )
     start = generator.uniform(-10.0, 10.0, (count, 3))
     scales = np.ones(len(rays))
@@ -551,6 +553,7 @@ def _small_problem(
         1e-10,
         True,
         AutomaticLinearSystemSolver(),
+        None,
     )
     positions = np.concatenate([scene.centers, scene.points]) + generator.normal(
         0.0, 0.1, (count, 3)
@@ -858,3 +861,41 @@ def test_points_with_nearly_parallel_rays_are_left_out_of_rigidity() -> None:
         np.ones(int(np.sum(point_nodes >= 330))),
     )
     np.testing.assert_array_equal(_rigid_labels(only_far, positions), -1)
+
+
+def test_rejection_keeps_points_from_escaping_along_outlier_rays() -> None:
+    generator = np.random.default_rng(25)
+    scene = positioning_scene(150, 3000, generator)
+    rays = unit(scene.rays + generator.normal(scale=0.002, size=scene.rays.shape))
+    is_outlier = generator.random(len(rays)) < 0.1
+    rays[is_outlier] = unit(generator.normal(size=(int(is_outlier.sum()), 3)))
+    observations = ObservationRays(
+        scene.camera_indices, scene.point_indices, rays, 150, 3000
+    )
+
+    def solved(
+        rejection: MeasurementRejection | None, iterations: int
+    ) -> tuple[float, int]:
+        result = GlobalPositioner(
+            GlobalPositioningParameters(
+                max_iterations=iterations, function_tolerance=1e-12, rejection=rejection
+            )
+        ).position(observations)
+        middle = np.mean(result.centers, axis=0)
+        radius = float(np.median(np.linalg.norm(result.centers - middle, axis=1)))
+        distances = np.linalg.norm(result.points - middle, axis=1) / radius
+        errors = similarity_errors(result.centers, scene.centers)
+        return (float(np.max(errors)), int(np.sum(distances > 100.0)))
+
+    kept_error, kept_escaped = solved(None, 300)
+    error, escaped = solved(MeasurementRejection(), 100)
+    long_error, long_escaped = solved(MeasurementRejection(), 300)
+    # Measured: 80 points beyond 100 radii and an error of 0.24 without
+    # rejection; 1 point, triangulated after leaving the solve, and 0.013 with it.
+    assert kept_escaped >= 40
+    assert max(escaped, long_escaped) <= 2
+    assert max(error, long_error) < 0.1 * kept_error
+    with pytest.raises(ValueError, match="max_angle"):
+        _ = MeasurementRejection(max_angle=0.0)
+    with pytest.raises(ValueError, match="step_count"):
+        _ = MeasurementRejection(step_count=0)

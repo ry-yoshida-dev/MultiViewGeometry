@@ -20,6 +20,7 @@ from .direction_spread import DirectionSpread
 from .direction_step import DirectionStep
 from .global_positioner import GlobalPositioner
 from .initialization_method import PositionInitializationMethod
+from .measurement_rejection import MeasurementRejection
 from .observation_rays import ObservationRays
 from .parallel_rigidity import ParallelRigidity
 from .parameters import GlobalPositioningParameters
@@ -58,6 +59,7 @@ __all__ = [
     "GlobalPositions",
     "LinearPositionInitializer",
     "LudDirectionResidualFunction",
+    "MeasurementRejection",
     "ObservationRays",
     "ParallelRigidity",
     "PointAndCameraConstraintBuilder",

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from array_type import Float64Array
+from array_type import BoolArray, Float64Array
 
 
 @dataclass(frozen=True, eq=False)
@@ -17,6 +17,8 @@ class DirectionSolution:
         measurements.
     scales : Float64Array
         Scale of each measurement, (E,).
+    is_used : BoolArray
+        Whether each measurement stayed in the solve, (E,).
     cost : float
         Final cost ``Σ w ρ(|r|²) / 2``.
     iterations : int
@@ -28,6 +30,7 @@ class DirectionSolution:
 
     positions: Float64Array
     scales: Float64Array
+    is_used: BoolArray
     cost: float
     iterations: int
     is_converged: bool
