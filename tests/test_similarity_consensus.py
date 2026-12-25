@@ -1,6 +1,8 @@
 import numpy as np
+import numpy.typing as npt
 import pytest
 from sample_consensus import ConsensusEvaluator, ConsensusSampling, TerminationCriterion
+from scipy import special
 
 from multi_view_geometry import (
     AlignmentConstraints,
@@ -11,6 +13,7 @@ from multi_view_geometry import (
     RotationConstraint,
     ScaleConstraint,
     SimilarityAligner,
+    SimilarityResidualCalculator,
     SimilaritySolver,
 )
 
@@ -184,3 +187,25 @@ def test_samples_whose_information_leaves_the_transform_free_give_no_hypothesis(
         scene.target,
         atol=1e-6,
     )
+
+
+def test_partial_targets_are_scored_with_the_tail_probability_of_three_dimensions() -> (
+    None
+):
+    source = np.zeros((3, 3))
+    target = np.zeros((3, 3))
+    target[:, 0] = 3.0
+    deviations = np.ones((3, 3))
+    deviations[1, 2] = np.inf
+    deviations[2, 1:] = np.inf
+    rows = CorrespondenceRows.pack(
+        PointCorrespondences.with_standard_deviations(source, target, deviations)
+    )
+    identity = np.concatenate([[1.0], np.eye(3).reshape(-1), np.zeros(3)])
+    distances = SimilarityResidualCalculator().calculate(identity[np.newaxis], rows)
+    squared_halves: npt.NDArray[np.float64] = 0.5 * distances.reshape(-1) ** 2
+    tail = [special.gammaincc(0.5 * count, 4.5) for count in (3.0, 2.0, 1.0)]
+    np.testing.assert_allclose(special.gammaincc(1.5, squared_halves), tail, rtol=1e-10)
+    assert distances[0, 0] == pytest.approx(3.0)
+    euclidean = SimilarityResidualCalculator(AlignmentDistance.EUCLIDEAN)
+    np.testing.assert_allclose(euclidean.calculate(identity[np.newaxis], rows), 3.0)
