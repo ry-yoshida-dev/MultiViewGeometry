@@ -20,9 +20,10 @@ class SimilarityMethod(Enum):
         (a few steps of a 7×7 system).
     CLOSED_FORM : SimilarityMethod
         Umeyama's or Horn's method with one scalar weight per pair, weaker
-        directions of each target filled from the transform and re-solved until the
-        same maximum likelihood is reached. One solve for isotropic information;
-        batched, so it also solves the minimal samples of sample consensus.
+        directions of each target filled from the transform and re-solved, then
+        finished by Gauss-Newton at the same maximum likelihood. One solve for
+        isotropic information; batched, so it also solves the minimal samples of
+        sample consensus.
     """
 
     MAHALANOBIS = "mahalanobis"

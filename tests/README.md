@@ -18,7 +18,7 @@ Pytest suite for the `multi_view_geometry` package. Synthetic scenes cover ordin
 | [similarity_scene.py](similarity_scene.py) | A random similarity with source points and anisotropically noisy targets |
 | [world_points.py](world_points.py) | `WorldPoints`: points that follow a transform of the world |
 | [test_similarity_transform.py](test_similarity_transform.py) | Inverse, composition, batches, posed objects, and validation of similarity transforms |
-| [test_similarity_alignment.py](test_similarity_alignment.py) | Closed-form and Mahalanobis estimates under constraints, partial targets, conditioning, units, batched Gauss-Newton, and the precision of the result |
+| [test_similarity_alignment.py](test_similarity_alignment.py) | Closed-form and Mahalanobis estimates under constraints, partial targets with and without a full point, conditioning, units, batched Gauss-Newton, and the precision of the result |
 | [test_similarity_consensus.py](test_similarity_consensus.py) | Robust alignment with every evaluator, distance, and sampling, rows, screening, and degenerate samples |
 | [multi_view_scenes.py](multi_view_scenes.py) | Many-camera scenes: rotations, camera graphs, relative rotations, positioning scenes, and gauge-free errors |
 | [test_rotation_averaging.py](test_rotation_averaging.py) | Exact recovery, noise, outliers, components, starts, refinement, and validation of rotation averaging |

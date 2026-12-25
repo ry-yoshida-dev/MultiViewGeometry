@@ -318,6 +318,10 @@ def test_invalid_settings_raise() -> None:
         _ = MahalanobisSimilarityEstimator(max_iterations=-1)
     with pytest.raises(ValueError, match="decrement_tolerance"):
         _ = MahalanobisSimilarityEstimator(decrement_tolerance=0.0)
+    with pytest.raises(ValueError, match="max_iterations"):
+        _ = ClosedFormSimilarityEstimator(refinement_iterations=-1)
+    with pytest.raises(ValueError, match="decrement_tolerance"):
+        _ = ClosedFormSimilarityEstimator(decrement_tolerance=0.0)
     with pytest.raises(ValueError, match="condition_limit"):
         _ = SimilarityGaussNewton(condition_limit=1.0)
     with pytest.raises(ValueError, match="standard_deviations"):
@@ -429,9 +433,11 @@ def test_batch_flags_groups_whose_information_leaves_the_transform_free() -> Non
     np.testing.assert_array_equal(is_valid, [False, True])
 
 
-def test_unconverged_re_solves_are_reported() -> None:
+def test_unconverged_fits_are_reported() -> None:
     truth, pairs = flat_site_with_scarce_heights()
-    hurried = ClosedFormSimilarityEstimator(imputation_iterations=2)
+    hurried = ClosedFormSimilarityEstimator(
+        imputation_iterations=2, refinement_iterations=0
+    )
     with pytest.raises(ValueError, match="converge"):
         _ = hurried.solve(pairs, AlignmentConstraints())
     start = hurried.initial_transform(pairs, AlignmentConstraints())
@@ -457,6 +463,83 @@ def test_unconverged_re_solves_are_reported() -> None:
     np.testing.assert_array_equal(is_valid, [True, True])
     np.testing.assert_array_equal(is_converged, [False, True])
     assert_same(similarities.similarity(1), truth)
+
+
+def three_fixes_and_three_heights(seed: int) -> PointCorrespondences:
+    """Return three fixes without height and three heights alone, none full."""
+    scene = SimilarityScene.generate(
+        6, seed=seed, horizontal_sigma=0.01, vertical_sigma=0.01
+    )
+    deviations = np.full((6, 3), 0.01)
+    deviations[:3, 2] = np.inf
+    deviations[3:, :2] = np.inf
+    target = scene.target.copy()
+    target[:3, 2] += 50.0
+    target[3:, :2] += 5.0
+    return PointCorrespondences.with_standard_deviations(
+        scene.source, target, deviations
+    )
+
+
+def flat_site_without_full_points(seed: int) -> PointCorrespondences:
+    """Return a flat site with three fixes without height and three heights alone."""
+    generator = np.random.default_rng(seed)
+    source = np.column_stack(
+        [generator.uniform(-150.0, 150.0, (6, 2)), generator.uniform(0.0, 5.0, 6)]
+    )
+    truth = SimilarityScene.generate(3, seed=seed + 2000).truth
+    target = truth.apply(source) + generator.normal(0.0, 0.01, (6, 3))
+    target[:3, 2] += 50.0
+    target[3:, :2] += 5.0
+    deviations = np.full((6, 3), 0.01)
+    deviations[:3, 2] = np.inf
+    deviations[3:, :2] = np.inf
+    return PointCorrespondences.with_standard_deviations(source, target, deviations)
+
+
+@pytest.mark.parametrize(
+    "pairs",
+    [three_fixes_and_three_heights(173), flat_site_without_full_points(82)],
+    ids=["three_fixes_and_three_heights", "flat_site"],
+)
+def test_partial_targets_without_a_full_point_converge(
+    pairs: PointCorrespondences,
+) -> None:
+    # Their re-solves crawl along the tilt that three heights fix: a thousand
+    # cycles once left these short of convergence, one 2e-2 rad off.
+    closed = ClosedFormSimilarityEstimator().solve(pairs, AlignmentConstraints())
+    maximum_likelihood = MahalanobisSimilarityEstimator(
+        initializer=ClosedFormSimilarityEstimator(
+            imputation_iterations=0, refinement_iterations=0
+        )
+    ).solve(pairs, AlignmentConstraints())
+    assert_same(closed, maximum_likelihood, 1e-9)
+
+
+def test_gauss_newton_converges_where_full_steps_overshoot() -> None:
+    # A minimal sample whose re-solves end where the residuals curve the cost more
+    # than the normal matrix does, so full Gauss-Newton steps oscillate and grow.
+    scene = SimilarityScene.generate(
+        9, seed=11, horizontal_sigma=0.01, vertical_sigma=0.01
+    )
+    deviations = np.full((9, 3), 0.01)
+    deviations[2:7, 2] = np.inf
+    deviations[7:, :2] = np.inf
+    target = scene.target.copy()
+    target[2:7, 2] += 500.0
+    target[7:, :2] -= 500.0
+    pairs = PointCorrespondences.with_standard_deviations(
+        scene.source, target, deviations
+    ).subset(np.array([5, 0, 6, 8]))
+    _, is_valid, is_converged = ClosedFormSimilarityEstimator().solve_batch(
+        pairs.source[np.newaxis],
+        pairs.target[np.newaxis],
+        pairs.weights[np.newaxis],
+        AlignmentConstraints(),
+        pairs.imputation_matrices[np.newaxis],
+    )
+    assert bool(is_valid.all())
+    assert bool(is_converged.all())
 
 
 def test_gauss_newton_batch_matches_single_fits() -> None:
