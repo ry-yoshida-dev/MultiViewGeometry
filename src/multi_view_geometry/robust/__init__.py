@@ -1,7 +1,7 @@
-from .robust_kernel import RobustKernel
-from .robust_kernel_method import RobustKernelMethod
-from .scaled_robust_kernel import ScaledRobustKernel
-from .scaled_robust_kernels import (
+from .kernel import RobustKernel
+from .kernel_method import RobustKernelMethod
+from .scaled_kernel import ScaledRobustKernel
+from .scaled_kernels import (
     CauchyRobustKernel,
     GemanMcClureRobustKernel,
     HalfNormRobustKernel,

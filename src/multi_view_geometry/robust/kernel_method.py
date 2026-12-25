@@ -2,8 +2,8 @@ from __future__ import annotations
 
 from enum import Enum
 
-from .robust_kernel import RobustKernel
-from .scaled_robust_kernels import (
+from .kernel import RobustKernel
+from .scaled_kernels import (
     CauchyRobustKernel,
     GemanMcClureRobustKernel,
     HalfNormRobustKernel,

@@ -6,7 +6,7 @@ from typing import override
 import numpy as np
 from array_type import Float64Array
 
-from ..scaled_robust_kernel import ScaledRobustKernel
+from ..scaled_kernel import ScaledRobustKernel
 
 
 @dataclass(frozen=True)

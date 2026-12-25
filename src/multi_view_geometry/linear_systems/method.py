@@ -2,8 +2,8 @@ from __future__ import annotations
 
 from enum import Enum
 
-from .linear_system_solver import LinearSystemSolver
-from .linear_system_solvers import (
+from .solver import LinearSystemSolver
+from .solvers import (
     AutomaticLinearSystemSolver,
     ConjugateGradientLinearSystemSolver,
     DenseCholeskyLinearSystemSolver,

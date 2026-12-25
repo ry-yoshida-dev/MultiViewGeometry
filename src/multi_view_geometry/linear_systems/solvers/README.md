@@ -1,4 +1,4 @@
-# linear_system_solvers
+# solvers
 
 ## Overview
 

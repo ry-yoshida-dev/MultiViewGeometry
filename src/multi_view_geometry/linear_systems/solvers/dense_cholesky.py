@@ -9,8 +9,8 @@ import scipy.sparse as sparse
 from array_type import Float64Array
 from scipy.linalg.lapack import dpotrf, dpotrs
 
-from ..linear_system_solution import LinearSystemSolution
-from ..linear_system_solver import LinearSystemSolver
+from ..solution import LinearSystemSolution
+from ..solver import LinearSystemSolver
 
 
 @dataclass(frozen=True)

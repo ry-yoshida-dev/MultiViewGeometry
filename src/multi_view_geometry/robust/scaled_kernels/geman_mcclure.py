@@ -5,7 +5,7 @@ from typing import override
 
 from array_type import Float64Array
 
-from ..scaled_robust_kernel import ScaledRobustKernel
+from ..scaled_kernel import ScaledRobustKernel
 
 
 @dataclass(frozen=True)

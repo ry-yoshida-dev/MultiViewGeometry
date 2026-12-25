@@ -7,7 +7,7 @@ from collections.abc import Callable
 import scipy.sparse as sparse
 from array_type import Float64Array
 
-from .linear_system_solution import LinearSystemSolution
+from .solution import LinearSystemSolution
 
 
 class LinearSystemSolver(ABC):

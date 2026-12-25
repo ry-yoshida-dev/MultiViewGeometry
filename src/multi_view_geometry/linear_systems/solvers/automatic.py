@@ -9,8 +9,8 @@ import scipy.sparse as sparse
 from array_type import Float64Array
 from scipy.sparse import csgraph
 
-from ..linear_system_solution import LinearSystemSolution
-from ..linear_system_solver import LinearSystemSolver
+from ..solution import LinearSystemSolution
+from ..solver import LinearSystemSolver
 from .dense_cholesky import DenseCholeskyLinearSystemSolver
 from .sparse_lu import SparseLULinearSystemSolver
 

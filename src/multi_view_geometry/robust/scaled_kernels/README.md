@@ -1,4 +1,4 @@
-# scaled_robust_kernels
+# scaled_kernels
 
 ## Overview
 

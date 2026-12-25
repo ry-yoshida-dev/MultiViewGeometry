@@ -4,7 +4,7 @@ import math
 from abc import ABC
 from dataclasses import dataclass
 
-from .robust_kernel import RobustKernel
+from .kernel import RobustKernel
 
 
 @dataclass(frozen=True)

@@ -9,8 +9,8 @@ import scipy.sparse as sparse
 import scipy.sparse.linalg as sparse_linalg
 from array_type import Float64Array, IntegerArray
 
-from ..linear_system_solution import LinearSystemSolution
-from ..linear_system_solver import LinearSystemSolver
+from ..solution import LinearSystemSolution
+from ..solver import LinearSystemSolver
 
 
 @dataclass(frozen=True)
