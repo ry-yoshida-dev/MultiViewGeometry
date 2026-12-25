@@ -399,6 +399,7 @@ def test_eliminating_points_matches_keeping_them() -> None:
         200,
         1e-12,
         1e-10,
+        True,
         AutomaticLinearSystemSolver(),
     )
     start = generator.uniform(-10.0, 10.0, (count, 3))
@@ -521,6 +522,7 @@ def _small_problem(
         100,
         1e-5,
         1e-10,
+        True,
         AutomaticLinearSystemSolver(),
     )
     positions = np.concatenate([scene.centers, scene.points]) + generator.normal(
@@ -581,3 +583,34 @@ def test_the_gradient_norm_matches_finite_differences() -> None:
         float(np.linalg.norm(np.array(gradients), np.inf)),
         rel_tol=1e-5,
     )
+
+
+def test_joint_positioning_reaches_the_minimum() -> None:
+    # A ring seen through tracks of four views: the scales and positions move
+    # together along a flat valley, where steps without the scale projection
+    # stop far from the minimum.
+    generator = np.random.default_rng(19)
+    scene = positioning_scene(120, 2400, generator, track_length=4)
+    observations = ObservationRays(
+        scene.camera_indices,
+        scene.point_indices,
+        add_noise(scene.rays, 2e-3, generator),
+        120,
+        2400,
+    )
+    tight = GlobalPositioner(
+        GlobalPositioningParameters(
+            function_tolerance=1e-15, gradient_tolerance=1e-14, max_iterations=1000
+        )
+    ).position(observations)
+    projected = GlobalPositioner().position(observations)
+    plain = GlobalPositioner(
+        GlobalPositioningParameters(is_scale_projected=False)
+    ).position(observations)
+    assert tight.is_converged
+    distance = float(np.max(np.linalg.norm(projected.centers - tight.centers, axis=1)))
+    plain_distance = float(
+        np.max(np.linalg.norm(plain.centers - tight.centers, axis=1))
+    )
+    assert distance < 0.25 * plain_distance
+    assert projected.iterations < plain.iterations

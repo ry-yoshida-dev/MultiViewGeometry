@@ -55,6 +55,10 @@ class GlobalPositioningParameters:
     gradient_tolerance : float, default 1e-10
         Largest entry of the projected gradient below which the solver stops.
         Ceres' default, which GLOMAP keeps.
+    is_scale_projected : bool, default True
+        Whether the solver sets the free scales to their optimal values after
+        every accepted step, a variable projection that GLOMAP does not make;
+        see :class:`DirectionSolver`.
     minimum_track_length : int, default 3
         Fewest observations of a point that positioning or triangulation uses.
         GLOMAP's ``min_num_view_per_track``.
@@ -81,6 +85,7 @@ class GlobalPositioningParameters:
     max_iterations: int = 100
     function_tolerance: float = 1e-5
     gradient_tolerance: float = 1e-10
+    is_scale_projected: bool = True
     minimum_track_length: int = 3
     minimum_spread_angle: float = math.radians(1.0)
     triangulation_method: TriangulationMethod = TriangulationMethod.OPTIMAL_ANGULAR
