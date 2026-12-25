@@ -2,7 +2,7 @@
 
 ## Overview
 
-Ray-based geometry of calibrated cameras: input data, poses, the shared weighted refinement, the solvers grouped by problem, and the global rotation averaging and positioning of many cameras.
+Ray-based geometry of calibrated cameras: input data, poses, the shared weighted refinement, the solvers grouped by problem, the global rotation averaging and positioning of many cameras, and the calibration of their focal lengths from their pairs.
 
 ## Components
 
@@ -14,6 +14,7 @@ Ray-based geometry of calibrated cameras: input data, poses, the shared weighted
 | [triangulation/](triangulation/README.md) | Points from rays of several views |
 | [rotation_averaging/](rotation_averaging/README.md) | Global rotations from relative rotations |
 | [global_positioning/](global_positioning/README.md) | Camera centers and points from rotated rays and relative directions |
+| [focal_calibration/](focal_calibration/README.md) | Focal lengths of many cameras from the fundamental matrices of their pairs |
 | [refinement/](refinement/README.md) | Weighted Levenberg-Marquardt refinement shared by the solvers |
 | [pose.py](pose.py) | `Pose`: rigid transform with its rotation, translation, center, and inverse |
 | [pose_parameters.py](pose_parameters.py) | `PoseParameters`: poses as flat parameter rows for the solvers |

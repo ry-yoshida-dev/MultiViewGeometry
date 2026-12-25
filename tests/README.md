@@ -25,3 +25,4 @@ Pytest suite for the `multi_view_geometry` package. Synthetic scenes cover ordin
 | [test_linear_algebra.py](test_linear_algebra.py) | Tangent bases of unit vectors |
 | [test_ray_conditioning.py](test_ray_conditioning.py) | Whitening of narrow, wide, and planar rays |
 | [test_linearization.py](test_linearization.py) | Analytic Jacobians of every model against central differences |
+| [test_focal_calibration.py](test_focal_calibration.py) | Fetzer residuals at the true focal lengths, view graph calibration from wrong starts with held cameras and with one shared camera, undetermined focal lengths of fixating cameras, the change ratio, flagged inconsistent pairs, the epipolar fit of rays, and validation |
