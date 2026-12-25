@@ -580,6 +580,39 @@ def test_convergence_does_not_depend_on_the_unit() -> None:
         )
 
 
+def test_point_covariances_match_the_spread_of_transformed_points() -> None:
+    generator = np.random.default_rng(35)
+    scene = SimilarityScene.generate(12, seed=35)
+    sigmas = np.array([0.1, 0.1, 0.3])
+    points = np.array([[0.0, 0.0, 0.0], [40.0, -30.0, 5.0]])
+    transformed: list[Float64Array] = []
+    predicted = np.zeros((2, 3, 3))
+    for _ in range(250):
+        target = scene.target + generator.normal(size=(12, 3)) * sigmas
+        result = SimilarityAligner().align(
+            PointCorrespondences.with_standard_deviations(
+                scene.source, target, np.broadcast_to(sigmas, (12, 3))
+            )
+        )
+        covariances = result.point_covariances(points)
+        assert covariances is not None
+        predicted = covariances
+        transformed.append(result.similarity.apply(points))
+    spread = np.array(transformed) - scene.truth.apply(points)
+    empirical: Float64Array = np.var(spread, axis=0, ddof=1)
+    variances: Float64Array = np.diagonal(predicted, axis1=1, axis2=2)
+    np.testing.assert_allclose(empirical, variances, rtol=0.3)
+    # Far from the pairs, errors of rotation and scale are amplified.
+    totals: Float64Array = np.sum(variances, axis=1)
+    assert bool(np.all(np.greater(totals[1:], 2.0 * totals[:1])))
+    with pytest.raises(ValueError, match="shape"):
+        _ = (
+            SimilarityAligner()
+            .align(scene.correspondences)
+            .point_covariances(np.zeros(3))
+        )
+
+
 def test_result_covariance_follows_the_estimator_condition_limit() -> None:
     scene = SimilarityScene.generate(
         6, seed=33, horizontal_sigma=0.05, vertical_sigma=0.2

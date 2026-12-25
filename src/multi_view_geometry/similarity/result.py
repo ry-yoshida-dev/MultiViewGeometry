@@ -30,8 +30,8 @@ class AlignmentResult:
     observation_count : int
         Number of independent observations of the inliers: the rank of each
         information matrix summed, so a fix without a height counts two.
-    degrees_of_freedom : int
-        Number of estimated parameters P.
+    constraints : AlignmentConstraints
+        Which transforms were allowed, and so which P parameters were estimated.
     covariance : Float64Array | None
         Covariance of the free parameters implied by the information alone, shape
         (P, P), in the order of `SimilarityLinearization`: rotation increment on
@@ -45,7 +45,7 @@ class AlignmentResult:
     errors: Float64Array
     normalized_errors: Float64Array
     observation_count: int
-    degrees_of_freedom: int
+    constraints: AlignmentConstraints
     covariance: Float64Array | None
 
     @classmethod
@@ -97,9 +97,21 @@ class AlignmentResult:
             errors=errors,
             normalized_errors=np.sqrt(correspondences.squared_mahalanobis(errors)),
             observation_count=int(np.sum(inliers.observation_counts)),
-            degrees_of_freedom=constraints.degrees_of_freedom,
+            constraints=constraints,
             covariance=linearization.covariance(condition_limit),
         )
+
+    @property
+    def degrees_of_freedom(self) -> int:
+        """
+        Return the number of estimated parameters.
+
+        Returns
+        -------
+        int
+            P, the free parameters of ``constraints``.
+        """
+        return self.constraints.degrees_of_freedom
 
     @property
     def redundancy(self) -> int:
@@ -156,3 +168,43 @@ class AlignmentResult:
         """
         squared = np.sum(self.errors**2, axis=1) @ self.is_inlier.astype(np.float64)
         return float(np.sqrt(squared / self.inlier_count))
+
+    def point_covariances(self, points: Float64Array) -> Float64Array | None:
+        """
+        Return the covariance of transformed points that the fit implies.
+
+        The covariance of the parameters is propagated through the transform of
+        each point, so points far from the pairs, where an error of rotation or
+        scale is amplified, come out less precise.
+
+        Parameters
+        ----------
+        points : Float64Array
+            Source points, shape (M, 3).
+
+        Returns
+        -------
+        Float64Array | None
+            Covariances of the transformed points implied by the information alone,
+            shape (M, 3, 3), or ``None`` when ``covariance`` is. Multiply by
+            `variance_factor` for those the residuals support.
+
+        Raises
+        ------
+        ValueError
+            If ``points`` is not of shape (M, 3).
+        """
+        if points.ndim != 2 or points.shape[1] != 3:
+            raise ValueError(f"points must have shape (M, 3), got {points.shape}")
+        if self.covariance is None:
+            return None
+        jacobians = SimilarityLinearization.at(
+            points,
+            points,
+            np.zeros((len(points), 3, 3)),
+            self.similarity.rotation,
+            self.similarity.scale,
+            self.similarity.translation,
+            self.constraints,
+        ).jacobians
+        return jacobians @ self.covariance @ np.swapaxes(jacobians, 1, 2)

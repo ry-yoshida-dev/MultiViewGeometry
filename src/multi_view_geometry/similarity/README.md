@@ -26,4 +26,4 @@ Similarity transforms between point sets, such as a reconstruction and measured 
 | [residual_calculator.py](residual_calculator.py) | `SimilarityResidualCalculator`: the distance of every pair under candidate transforms |
 | [robust_parameters.py](robust_parameters.py) | `RobustAlignmentParameters`: evaluator, distance, threshold, sampling, and termination of the consensus |
 | [aligner.py](aligner.py) | `SimilarityAligner`: fits a transform, robustly if asked, and measures the error of every pair |
-| [result.py](result.py) | `AlignmentResult`: the transform, inliers, errors, redundancy, and parameter covariance |
+| [result.py](result.py) | `AlignmentResult`: the transform, inliers, errors, redundancy, and the covariance of its parameters and of transformed points |
