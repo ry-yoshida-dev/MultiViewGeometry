@@ -7,6 +7,7 @@ import numpy as np
 from array_type import Float64Array
 from rotation import RotationMatrix, RotationVector
 
+from ..linear_algebra import LinearAlgebra
 from .constraints import AlignmentConstraints
 from .rotation_constraint import RotationConstraint
 from .scale_constraint import ScaleConstraint
@@ -78,9 +79,7 @@ class SimilarityLinearization:
         columns: list[Float64Array] = []
         match constraints.rotation:
             case RotationConstraint.FREE:
-                columns.append(
-                    -np.cross(rotated[:, :, np.newaxis], np.eye(3)[np.newaxis], axis=1)
-                )
+                columns.append(-LinearAlgebra.cross_matrices(rotated))
             case RotationConstraint.VERTICAL_AXIS:
                 columns.append(
                     np.cross(constraints.vertical_axis, rotated)[:, :, np.newaxis]
