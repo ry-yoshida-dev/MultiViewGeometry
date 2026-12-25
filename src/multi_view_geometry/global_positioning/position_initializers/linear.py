@@ -25,8 +25,9 @@ relative amount of about this size.
 L1_SMOOTHING = 1e-3
 """
 Distance from a direction's line, in units of the mean distance, below which the
-L1 reweighting is quadratic. Not given by BATA; small against the spread of any
-usable scene.
+L1 reweighting is quadratic. BATA's code adds an absolute 1e-6 to the squared
+residual instead; a relative constant keeps the smoothing independent of the
+units, and is small against the spread of any usable scene.
 """
 
 
@@ -50,8 +51,10 @@ class LinearPositionInitializer(PositionInitializer):
     Parameters
     ----------
     iterations : int, default 10
-        L1 reweightings after the first least-squares solve. BATA's convex
-        initialization (Zhuang et al., 2018) runs 10 on synthetic scenes.
+        L1 reweightings after the first least-squares solve. BATA's code
+        (``numofiterinit`` in ``demo.m``) runs 10 reweightings of its revised
+        LUD, which fits the differences to scaled directions, re-fitting the
+        scales each time, under the same mean-projection constraint.
     linear_solver : LinearSystemSolver, default AutomaticLinearSystemSolver()
         Solver of the reduced systems.
 

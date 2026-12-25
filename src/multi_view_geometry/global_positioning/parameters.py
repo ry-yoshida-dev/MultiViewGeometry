@@ -137,8 +137,12 @@ class GlobalPositioningParameters:
         GlobalPositioningParameters
             For BATA residuals a scale bound of 1e-5 (GLOMAP's) and a kernel of
             width 0.1, a residual of unit directions: Huber with points
-            (GLOMAP's) and Cauchy with cameras only (the best of BATA's kernels,
-            with its width α). For LUD residuals a scale bound of 1, the
+            (GLOMAP's) and Cauchy with cameras only. The MATLAB code of BATA
+            (``BATA.m`` and ``demo.m``, as copied in the BATA-CXX repository of
+            Diantao Tu) reweights by ``min(1, 0.1 / r)``, Huber's weights, with
+            width 0.1; Cauchy of the same width gave median errors of 0.005 to
+            0.013 against Huber's 0.006 to 0.019 on 500 cameras of degree 12 with
+            10 and 30 percent outlier directions, three seeds each. For LUD residuals a scale bound of 1, the
             constant of Özyeşil and Singer, and soft L1 of width 1e-3, since
             their paper asks only for ``δ ≪ 1`` in units of the shortest
             baseline, with a function tolerance of 1e-8: the LUD problem is
