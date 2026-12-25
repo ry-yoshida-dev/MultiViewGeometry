@@ -33,7 +33,11 @@ class ClosedFormSimilarityEstimator(SimilarityEstimator):
     levelled benchmark, are filled from the transform itself and re-solved, an
     expectation-maximization on the missing components that converges to the fit of
     the measured components alone: a partial target pulls the solution only where it
-    was measured, whatever placeholder it holds elsewhere. The free rotation comes
+    was measured, whatever placeholder it holds elsewhere. Plain expectation-
+    maximization crawls when the measured directions barely determine part of the
+    transform, as heights of a flat site known at a few points do for its tilt, so
+    each cycle is extrapolated by SQUAREM (Varadhan and Roland, 2008) and kept only
+    where it fits the measured components at least as well. The free rotation comes
     from Rotation's weighted Wahba solver (SVD for Kabsch–Umeyama, quaternion for
     Horn), the rotation about a vertical axis from the angle of the weighted
     horizontal cross-covariance, and the scale from `ScaleEstimator`. Every step is
@@ -51,8 +55,9 @@ class ClosedFormSimilarityEstimator(SimilarityEstimator):
         points below which a free rotation is undetermined (collinear points), and
         ratio of horizontal to total spread below which a vertical-axis rotation is.
     imputation_iterations : int, default 100
-        Largest number of re-solves after filling the unmeasured directions of the
-        targets; unused when every target is fully measured.
+        Largest number of accelerated cycles, three re-solves each, after filling
+        the unmeasured directions of the targets; unused when every target is fully
+        measured.
     imputation_tolerance : float, default 1e-12
         Largest change of the filled targets, relative to the spread of the targets,
         at which the re-solves stop.
@@ -198,18 +203,82 @@ class ClosedFormSimilarityEstimator(SimilarityEstimator):
         tolerance = self.imputation_tolerance * np.maximum(
             spread, np.finfo(np.float64).tiny
         )
-        filled = target
+        measured_projectors = np.eye(3) - unmeasured_projectors
+        filled = self._filled(similarities, source, target, unmeasured_projectors)
         for _ in range(self.imputation_iterations):
-            gaps = similarities.apply_each(source) - target
-            updated = target + (unmeasured_projectors @ gaps[..., np.newaxis])[..., 0]
+            once, _ = self._solve_complete(source, filled, weights, constraints)
+            first = self._filled(once, source, target, unmeasured_projectors)
+            twice, twice_valid = self._solve_complete(
+                source, first, weights, constraints
+            )
+            second = self._filled(twice, source, target, unmeasured_projectors)
+            step = first - filled
+            curvature = second - 2.0 * first + filled
+            step_norm = np.sum(step**2, axis=(1, 2))
+            curvature_norm = np.sum(curvature**2, axis=(1, 2))
+            is_curved = curvature_norm > 0.0
+            # The SqS3 step length, at least that of two plain cycles.
+            alpha = np.where(
+                is_curved,
+                np.minimum(
+                    -np.sqrt(step_norm / np.where(is_curved, curvature_norm, 1.0)),
+                    -1.0,
+                ),
+                -1.0,
+            )[:, np.newaxis, np.newaxis]
+            extrapolated = filled - 2.0 * alpha * step + alpha**2 * curvature
+            accelerated, accelerated_valid = self._solve_complete(
+                source, extrapolated, weights, constraints
+            )
+            is_accelerated = self._measured_misfit(
+                accelerated, source, target, weights, measured_projectors
+            ) <= self._measured_misfit(
+                twice, source, target, weights, measured_projectors
+            )
+            similarities = Similarities(
+                np.where(is_accelerated, accelerated.scales, twice.scales),
+                np.where(
+                    is_accelerated[:, np.newaxis, np.newaxis],
+                    accelerated.rotations,
+                    twice.rotations,
+                ),
+                np.where(
+                    is_accelerated[:, np.newaxis],
+                    accelerated.translations,
+                    twice.translations,
+                ),
+            )
+            is_valid = np.where(is_accelerated, accelerated_valid, twice_valid)
+            updated = self._filled(similarities, source, target, unmeasured_projectors)
             change = np.max(np.abs(updated - filled), axis=(1, 2))
             filled = updated
-            similarities, is_valid = self._solve_complete(
-                source, filled, weights, constraints
-            )
             if bool(np.all(change <= tolerance)):
                 break
         return similarities, is_valid
+
+    @staticmethod
+    def _filled(
+        similarities: Similarities,
+        source: Float64Array,
+        target: Float64Array,
+        unmeasured_projectors: Float64Array,
+    ) -> Float64Array:
+        """Fill the unmeasured directions of the targets from the transforms."""
+        gaps = similarities.apply_each(source) - target
+        return target + (unmeasured_projectors @ gaps[..., np.newaxis])[..., 0]
+
+    @staticmethod
+    def _measured_misfit(
+        similarities: Similarities,
+        source: Float64Array,
+        target: Float64Array,
+        weights: Float64Array,
+        measured_projectors: Float64Array,
+    ) -> Float64Array:
+        """Return the weighted squared misfit of each group in measured directions."""
+        gaps = similarities.apply_each(source) - target
+        measured = (measured_projectors @ gaps[..., np.newaxis])[..., 0]
+        return np.sum(weights * np.sum(measured**2, axis=2), axis=1)
 
     def _solve_complete(
         self,

@@ -530,6 +530,22 @@ def test_two_full_and_horizontal_only_pairs_are_solved() -> None:
     assert_same(result.similarity, scene.truth, 1e-7)
 
 
+@pytest.mark.parametrize("solver", SOLVERS)
+def test_scarce_heights_of_a_flat_site_are_solved(solver: SimilarityEstimator) -> None:
+    # The tilt of a flat site rests on two heights: plain imputation crawls here.
+    generator = np.random.default_rng(33)
+    source = np.column_stack(
+        [generator.uniform(-150.0, 150.0, (6, 2)), generator.uniform(0.0, 20.0, 6)]
+    )
+    truth = SimilarityScene.generate(3, seed=34).truth
+    target = truth.apply(source)
+    target[2:, 2] += 50.0
+    deviations = np.full((6, 3), 0.01)
+    deviations[2:, 2] = np.inf
+    pairs = PointCorrespondences.with_standard_deviations(source, target, deviations)
+    assert_same(solver.solve(pairs, AlignmentConstraints()), truth, 1e-7)
+
+
 def test_partial_targets_are_robustly_aligned() -> None:
     scene, correspondences = partial_scene(31, 40.0)
     target = correspondences.target.copy()
