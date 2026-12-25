@@ -17,8 +17,8 @@ class DirectionOrdering(Enum):
         measurements comes next if there is one, otherwise the one with the
         largest ``(outgoing + 1) / (incoming + 1)`` weight. Kept 44 to 45
         percent of the outliers at degree 12 and 34 percent at degree 24, and
-        rejected 14 to 15 percent of the inliers; 0.12 s at 500 cameras, 0.67 s
-        at 2000.
+        rejected 14 to 15 percent of the inliers; its time grew 5.6 times from
+        500 cameras to 2000.
     LEAST_ABSOLUTE_DEVIATIONS
         The greedy order guided by positions on the axis minimizing
         ``Σ |x_j − x_i − p_ij|`` over the projections ``p_ij``, one least
@@ -31,7 +31,8 @@ class DirectionOrdering(Enum):
         consistent directions without any outlier; the greedy rule keeps any
         acyclic orientation exact. Kept 34 to 37 percent of the outliers at
         degree 12 and 28 to 30 percent at degree 24, and rejected 12 to 13 and
-        7 to 8 percent of the inliers; 0.44 s at 500 cameras.
+        7 to 8 percent of the inliers, in 3.7 times the greedy order's time at
+        500 cameras.
     """
 
     GREEDY = "greedy"

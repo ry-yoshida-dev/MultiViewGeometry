@@ -65,8 +65,8 @@ class DirectionSolver:
     the projection's, with the joint model's prediction, so it may exceed 1;
     the trust region is updated with the ratio capped at 1. On a ring of 500 cameras seen
     through tracks of four views, with a function tolerance of 1e-12, it
-    converges in 63 steps (1.5 s) where the plain iteration had not after 2000
-    (41 s); with GLOMAP's tolerance the plain iteration stops after 71 steps
+    converges in 63 steps, in a 27th of the time of the 2000 steps after which
+    the plain iteration had not; with GLOMAP's tolerance the plain iteration stops after 71 steps
     far from the minimum, the projected one after 19 close to it.
 
     The positions of one kept node per connected component stay fixed, and for

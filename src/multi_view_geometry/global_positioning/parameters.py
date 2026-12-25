@@ -147,8 +147,8 @@ class GlobalPositioningParameters:
             convex problem, the linear and the random starts then end at the
             same minimum, median errors of 0.0693 for both on 500 cameras with a
             fifth of the directions outliers instead of 0.068 and 0.070, at
-            about three times the steps (23 to 88 on 2000 cameras, 19 s to
-            63 s) for a cost lower by 6e-5 and no smaller error.
+            about three times the steps and the time (23 to 88 steps on 2000
+            cameras) for a cost lower by 6e-5 and no smaller error.
 
         Returns
         -------

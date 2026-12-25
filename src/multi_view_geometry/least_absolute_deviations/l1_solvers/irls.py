@@ -26,8 +26,8 @@ class IrlsL1Solver(L1Solver):
     parameter and converges to the tolerance asked for.
 
     In rotation averaging it is impractical beyond a few hundred cameras and
-    no more accurate: on 2000 cameras of degree 12 with 40% outliers it took 57
-    to 73 s against ADMM's 2.3 to 3.8 s, reaching its iteration limit in every
+    no more accurate: on 2000 cameras of degree 12 with 40% outliers it took 19
+    to 25 times as long as ADMM, reaching its iteration limit in every
     linearization, and left 44, 35, and 28 cameras off by more than 10 degrees
     on three seeds where ADMM left 36, 30, and 23.
 

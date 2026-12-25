@@ -30,16 +30,17 @@ class AutomaticLinearSystemSolver(LinearSystemSolver):
     Parameters
     ----------
     always_dense_size : int, default 1000
-        Largest system always factorized densely: its dense factorization takes
-        a few milliseconds, too little for a sparse one to pay off.
+        Largest system always factorized densely: its dense factorization is
+        too cheap for a sparse one to pay off.
     dense_size_limit : int, default 12000
         Largest system ever factorized densely: its dense matrix takes 1.2 GB and
-        its factorization about 3 s.
+        its factorization, cubic in the size, about (12000 / 1000)³ ≈ 1700 times
+        the work of one at the always-dense size.
     dense_envelope_fraction : float, default 0.05
         Envelope fraction above which a system is factorized densely. Measured on
         Laplacians of 3x3 blocks with 6000 to 12000 unknowns: graphs where cameras
-        see neighbors only have fractions below 0.01, and sparse LU solves them in
-        milliseconds; random graphs of degree 12 have fractions near 0.25, and
+        see neighbors only have fractions below 0.01, and sparse LU solves them
+        in a small fraction of the dense factorization's time; random graphs of degree 12 have fractions near 0.25, and
         sparse LU takes 1 to 8 times as long as the dense Cholesky factorization.
     dense : DenseCholeskyLinearSystemSolver, optional
         The dense solver.

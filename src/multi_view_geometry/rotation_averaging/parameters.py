@@ -28,7 +28,7 @@ class RotationAveragingParameters:
         Measured on random view graphs of degree 12 with 2 degrees of noise and
         40% outliers, 10 left 36, 30, and 23 of 2000 cameras off by more than 10
         degrees on three seeds where 5 left 81, 31, and 25, for twice the time
-        of the stage (2.3 s instead of 1.1 s); with 500 cameras both left 6 to
+        of the stage; with 500 cameras both left 6 to
         14. Most cameras still off have no more inlier than outlier
         measurements.
     l1_solver : L1Solver, default AdmmL1Solver()
