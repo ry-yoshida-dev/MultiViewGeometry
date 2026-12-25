@@ -118,11 +118,15 @@ class GlobalPositioner:
             observations, is_positioned, ~is_solved_point
         )
         observation_edges = constraints.observation_edges
-        is_used = (observation_edges >= 0) & solution.is_used[
-            np.maximum(observation_edges, 0)
-        ] | is_triangulable[observations.point_indices] & is_positioned[
-            observations.camera_indices
+        is_in_solve_edge = observation_edges >= 0
+        is_used = np.zeros(observations.count, dtype=np.bool_)
+        is_used[is_in_solve_edge] = solution.is_used[
+            observation_edges[is_in_solve_edge]
         ]
+        is_used |= (
+            is_triangulable[observations.point_indices]
+            & is_positioned[observations.camera_indices]
+        )
         assembler = PositionsAssembler(parameters.minimum_spread_angle)
         is_triangulated_valid = np.ones(observations.point_count, dtype=np.bool_)
         if np.any(is_triangulable):

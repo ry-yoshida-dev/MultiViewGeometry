@@ -866,6 +866,25 @@ def test_empty_observations_leave_the_cameras_to_the_directions() -> None:
     assert (empty.camera_count, empty.point_count, len(empty.rays)) == (4, 0, 0)
 
 
+def test_tracks_too_short_for_the_solve_position_nothing() -> None:
+    # Every track of two observations is below the minimum track length of
+    # three, so the solve has no measurement.
+    scene = positioning_scene(6, 40, np.random.default_rng(3))
+    is_kept = np.zeros(len(scene.rays), dtype=np.bool_)
+    for point in range(40):
+        is_kept[np.flatnonzero(np.equal(scene.point_indices, point))[:2]] = True
+    observations = ObservationRays(
+        scene.camera_indices[is_kept],
+        scene.point_indices[is_kept],
+        scene.rays[is_kept],
+        6,
+        40,
+    )
+    result = GlobalPositioner().position(observations)
+    assert not np.any(result.is_camera_determined)
+    assert not np.any(result.is_point_determined)
+
+
 def test_rejection_keeps_points_from_escaping_along_outlier_rays() -> None:
     generator = np.random.default_rng(25)
     scene = positioning_scene(150, 3000, generator)
