@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from typing import cast
 
 import numpy as np
-from array_type import Float64Array, IntegerArray
+from array_type import BoolArray, Float64Array, IntegerArray
 
 from ..directions import Directions
 from ..graph_edges import GraphEdges
@@ -69,3 +69,28 @@ class RelativeDirections:
         """Return the weight of each measurement, ones when none were given, (E,)."""
         # Validation replaced None by ones.
         return cast(Float64Array, self.weights)
+
+    def subset(self, is_kept: BoolArray) -> RelativeDirections:
+        """
+        Return the measurements selected by a mask, over the same cameras.
+
+        Parameters
+        ----------
+        is_kept : BoolArray
+            Whether to keep each measurement, (E,).
+
+        Raises
+        ------
+        ValueError
+            If the mask does not have shape (E,).
+        """
+        if is_kept.shape != (self.count,):
+            raise ValueError(
+                f"Invalid mask: must have shape ({self.count},), got shape {is_kept.shape}."
+            )
+        return RelativeDirections(
+            self.pairs[is_kept],
+            self.directions[is_kept],
+            self.camera_count,
+            self.direction_weights[is_kept],
+        )
