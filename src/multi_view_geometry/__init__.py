@@ -19,6 +19,7 @@ from .global_positioning import (
     PositioningMeasurements,
     PositionInitializationMethod,
     RandomPositionInitializer,
+    RejectionScope,
     RelativeDirections,
     WarmStartPositionInitializer,
 )
@@ -137,6 +138,7 @@ __all__ = [
     "LinearSystemSolver",
     "Linearization",
     "MeasurementRejection",
+    "RejectionScope",
     "ObservationRays",
     "P3PMethod",
     "P3PSolver",

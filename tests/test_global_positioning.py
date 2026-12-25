@@ -21,6 +21,7 @@ from multi_view_geometry import (
     PositioningMeasurements,
     PositionInitializationMethod,
     RandomPositionInitializer,
+    RejectionScope,
     RelativeDirections,
     SoftL1RobustKernel,
     WarmStartPositionInitializer,
@@ -883,6 +884,35 @@ def test_tracks_too_short_for_the_solve_position_nothing() -> None:
     result = GlobalPositioner().position(observations)
     assert not np.any(result.is_camera_determined)
     assert not np.any(result.is_point_determined)
+
+
+def test_ray_scope_drops_the_outlier_rather_than_the_point() -> None:
+    # A point pulled along an outlier ray loses all its rays under the point
+    # scope; under the ray scope only the outlier leaves, and the point is
+    # moved back onto its remaining rays.
+    generator = np.random.default_rng(25)
+    scene = positioning_scene(150, 3000, generator)
+    rays = unit(scene.rays + generator.normal(scale=0.002, size=scene.rays.shape))
+    is_outlier = generator.random(len(rays)) < 0.1
+    rays[is_outlier] = unit(generator.normal(size=(int(is_outlier.sum()), 3)))
+    observations = ObservationRays(
+        scene.camera_indices, scene.point_indices, rays, 150, 3000
+    )
+
+    def unused(scope: RejectionScope) -> tuple[int, int]:
+        result = GlobalPositioner(
+            GlobalPositioningParameters(rejection=MeasurementRejection(scope=scope))
+        ).position(observations)
+        is_used = ~np.isnan(result.observation_scales)
+        return (
+            int(np.sum(~is_used & ~is_outlier)),
+            int(np.sum(is_used & is_outlier)),
+        )
+
+    point_inliers, point_outliers = unused(RejectionScope.POINT)
+    ray_inliers, ray_outliers = unused(RejectionScope.RAY)
+    assert ray_inliers < 0.5 * point_inliers
+    assert ray_outliers <= max(point_outliers, 0.01 * int(is_outlier.sum()))
 
 
 def test_rejection_keeps_points_from_escaping_along_outlier_rays() -> None:

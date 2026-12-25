@@ -42,6 +42,7 @@ from .solver import (
     DirectionStep,
     LudDirectionResidualFunction,
     MeasurementRejection,
+    RejectionScope,
     SchurPattern,
 )
 
@@ -66,6 +67,7 @@ __all__ = [
     "LinearPositionInitializer",
     "LudDirectionResidualFunction",
     "MeasurementRejection",
+    "RejectionScope",
     "ObservationRays",
     "ParallelRigidity",
     "PointAndCameraConstraintBuilder",

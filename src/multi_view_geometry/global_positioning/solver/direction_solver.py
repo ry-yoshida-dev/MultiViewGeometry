@@ -221,6 +221,12 @@ class DirectionSolver:
                         is_used &= ~is_dropped
                         inconsistent_steps[is_dropped] = 0
                         weights = np.where(is_used, graph.weights, 0.0)
+                        moved = rejection.reset(graph, current_positions, is_used)
+                        if moved is not current_positions:
+                            current_positions = moved
+                            current_scales = self._projected(
+                                graph, current_positions, current_scales, is_fixed_scale
+                            )
                         cost = self.cost(
                             graph, current_positions, current_scales, weights
                         )
