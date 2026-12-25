@@ -127,7 +127,10 @@ class GlobalPositioningParameters:
 
     @classmethod
     def defaults(
-        cls, measurements: PositioningMeasurements, residual: DirectionResidual
+        cls,
+        measurements: PositioningMeasurements,
+        residual: DirectionResidual,
+        is_exact: bool = False,
     ) -> GlobalPositioningParameters:
         """
         Return the published kernel and scale bound of a measurement and residual choice.
@@ -138,6 +141,14 @@ class GlobalPositioningParameters:
             The measurements to minimize over.
         residual : DirectionResidual
             Form of the direction residuals.
+        is_exact : bool, default False
+            Whether to minimize the cost of every measurement to a function
+            tolerance of 1e-8 instead of 1e-5, without rejection: for LUD, a
+            convex problem, the linear and the random starts then end at the
+            same minimum, median errors of 0.0693 for both on 500 cameras with a
+            fifth of the directions outliers instead of 0.068 and 0.070, at
+            about three times the steps (23 to 88 on 2000 cameras, 19 s to
+            63 s) for a cost lower by 6e-5 and no smaller error.
 
         Returns
         -------
@@ -152,15 +163,9 @@ class GlobalPositioningParameters:
             10 and 30 percent outlier directions, three seeds each. For LUD residuals a scale bound of 1, the
             constant of Özyeşil and Singer, and soft L1 of width 1e-3, since
             their paper asks only for ``δ ≪ 1`` in units of the shortest
-            baseline, with a function tolerance of 1e-8: the LUD problem is
-            convex, but at 1e-5 the solver stops early enough that the linear and
-            the random starts end at median errors of 0.068 and 0.070 on 500
-            cameras with a fifth of the directions outliers, against 0.0693 for
-            both at 1e-8, in about twice the steps. The other settings are the
-            defaults.
+            baseline. The other settings are the defaults.
         """
         kernel: RobustKernel
-        tolerance = 1e-5
         match residual:
             case DirectionResidual.BATA:
                 bound = 1e-5
@@ -175,11 +180,11 @@ class GlobalPositioningParameters:
             case DirectionResidual.LUD:
                 bound = 1.0
                 kernel = SoftL1RobustKernel(1e-3)
-                tolerance = 1e-8
         return cls(
             constraints=measurements.build(),
             residual=residual,
             kernel=kernel,
             scale_lower_bound=bound,
-            function_tolerance=tolerance,
+            function_tolerance=1e-8 if is_exact else 1e-5,
+            rejection=None if is_exact else MeasurementRejection(),
         )

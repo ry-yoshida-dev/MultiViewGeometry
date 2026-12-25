@@ -301,7 +301,10 @@ def test_defaults_follow_the_published_settings() -> None:
     lud = GlobalPositioningParameters.defaults(*LUD)
     assert lud.kernel == SoftL1RobustKernel(1e-3)
     assert lud.scale_lower_bound == 1.0
-    assert lud.function_tolerance == 1e-8
+    assert lud.function_tolerance == 1e-5
+    exact = GlobalPositioningParameters.defaults(*LUD, is_exact=True)
+    assert exact.function_tolerance == 1e-8
+    assert exact.rejection is None
     assert isinstance(
         GlobalPositioningParameters.defaults(
             PositioningMeasurements.POINTS_AND_CAMERAS, DirectionResidual.BATA
@@ -318,7 +321,7 @@ def test_lud_ends_at_the_same_minimum_from_either_start() -> None:
     directions = add_noise(scene.directions(pairs), 0.01, generator)
     directions, _ = replace_with_outliers(directions, 0.2, generator)
     measured = RelativeDirections(pairs, directions, 150)
-    base = GlobalPositioningParameters.defaults(*LUD)
+    base = GlobalPositioningParameters.defaults(*LUD, is_exact=True)
     results = [
         GlobalPositioner(dataclasses.replace(base, initializer=start)).position(
             _no_observations(150), measured
@@ -326,7 +329,7 @@ def test_lud_ends_at_the_same_minimum_from_either_start() -> None:
         for start in (LinearPositionInitializer(), RandomPositionInitializer())
     ]
     assert all(result.is_converged for result in results)
-    # At the former tolerance of 1e-5: costs 5.6e-6 apart, centers a median of
+    # At the default tolerance of 1e-5: costs 5.6e-6 apart, centers a median of
     # 3.0e-3 and at most 2.6e-2 apart; at 1e-8: 3.3e-8, 7.5e-5, and 2.7e-3.
     assert math.isclose(results[0].cost, results[1].cost, rel_tol=1e-6)
     distances = np.linalg.norm(results[0].centers - results[1].centers, axis=1)
