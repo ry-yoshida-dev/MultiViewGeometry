@@ -14,7 +14,9 @@ from multi_view_geometry import (
 
 SQUARED_NORMS = np.array([0.0, 1e-6, 0.004, 0.01, 0.05, 1.0, 30.0])
 SCALE = 0.1
-KERNELS = [method.build(SCALE) for method in RobustKernelMethod]
+KERNELS = [
+    method.build(SCALE if method.is_scaled else None) for method in RobustKernelMethod
+]
 
 
 @pytest.mark.parametrize("kernel", KERNELS)
@@ -68,6 +70,8 @@ def test_the_half_norm_grows_as_the_square_root_of_the_residual() -> None:
         functools.partial(HuberRobustKernel, 0.0),
         functools.partial(HuberRobustKernel, math.inf),
         functools.partial(RobustKernelMethod.CAUCHY.build, -1.0),
+        RobustKernelMethod.CAUCHY.build,
+        functools.partial(RobustKernelMethod.SQUARED.build, 1.0),
     ],
 )
 def test_invalid_widths_are_rejected(create: Callable[[], RobustKernel]) -> None:

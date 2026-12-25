@@ -1,14 +1,13 @@
-# robust_kernels
+# scaled_robust_kernels
 
 ## Overview
 
-Implementations of `RobustKernel`.
+Implementations of `ScaledRobustKernel`, the kernels with a width.
 
 ## Components
 
 | Component | Description |
 |---|---|
-| [squared.py](squared.py) | `SquaredRobustKernel`: plain least squares |
 | [huber.py](huber.py) | `HuberRobustKernel`: quadratic, then linear |
 | [soft_l1.py](soft_l1.py) | `SoftL1RobustKernel`: smooth L1 norm |
 | [cauchy.py](cauchy.py) | `CauchyRobustKernel`: logarithmic, slowly redescending |
