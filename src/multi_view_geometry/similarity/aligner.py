@@ -7,9 +7,7 @@ from array_type import BoolArray
 
 from .constraints import AlignmentConstraints
 from .estimator import SimilarityEstimator
-from .estimators.closed_form import ClosedFormSimilarityEstimator
 from .estimators.mahalanobis import MahalanobisSimilarityEstimator
-from .method import SimilarityMethod
 from .point_correspondences import PointCorrespondences
 from .result import AlignmentResult
 from .robust_parameters import RobustAlignmentParameters
@@ -22,12 +20,9 @@ class SimilarityAligner:
 
     Parameters
     ----------
-    method : SimilarityMethod, default SimilarityMethod.MAHALANOBIS
-        Estimator of the transform from the inliers.
-    mahalanobis : MahalanobisSimilarityEstimator, default MahalanobisSimilarityEstimator()
-        Settings of `SimilarityMethod.MAHALANOBIS`.
-    closed_form : ClosedFormSimilarityEstimator, default ClosedFormSimilarityEstimator()
-        Settings of `SimilarityMethod.CLOSED_FORM`.
+    estimator : SimilarityEstimator, default MahalanobisSimilarityEstimator()
+        Estimator of the transform from the inliers, such as
+        `ClosedFormSimilarityEstimator`, or `SimilarityMethod.build` by name.
     constraints : AlignmentConstraints, default AlignmentConstraints()
         Which transforms are allowed.
     robust : RobustAlignmentParameters | None, default None
@@ -35,31 +30,11 @@ class SimilarityAligner:
         refits the transform to the inliers; ``None`` trusts every pair.
     """
 
-    method: SimilarityMethod = SimilarityMethod.MAHALANOBIS
-    mahalanobis: MahalanobisSimilarityEstimator = field(
+    estimator: SimilarityEstimator = field(
         default_factory=MahalanobisSimilarityEstimator
-    )
-    closed_form: ClosedFormSimilarityEstimator = field(
-        default_factory=ClosedFormSimilarityEstimator
     )
     constraints: AlignmentConstraints = field(default_factory=AlignmentConstraints)
     robust: RobustAlignmentParameters | None = None
-
-    @property
-    def estimator(self) -> SimilarityEstimator:
-        """
-        Return the estimator of the chosen method.
-
-        Returns
-        -------
-        SimilarityEstimator
-            ``mahalanobis`` or ``closed_form``.
-        """
-        match self.method:
-            case SimilarityMethod.MAHALANOBIS:
-                return self.mahalanobis
-            case SimilarityMethod.CLOSED_FORM:
-                return self.closed_form
 
     def align(self, correspondences: PointCorrespondences) -> AlignmentResult:
         """
@@ -85,8 +60,7 @@ class SimilarityAligner:
             is_inlier = np.ones(correspondences.count, dtype=np.bool_)
         else:
             is_inlier = self._consensus_inliers(self.robust, correspondences)
-        estimator = self.estimator
-        similarity = estimator.solve(
+        similarity = self.estimator.solve(
             correspondences.subset(is_inlier), self.constraints
         )
         return AlignmentResult.from_fit(
@@ -94,7 +68,7 @@ class SimilarityAligner:
             correspondences,
             is_inlier,
             self.constraints,
-            estimator.condition_limit,
+            self.estimator.condition_limit,
         )
 
     def _consensus_inliers(

@@ -35,7 +35,7 @@ Each choice of algorithm is one enum, with its trade-offs in the member docstrin
 | `RobustKernelMethod` | `SQUARED`, `HUBER`, `SOFT_L1`, `CAUCHY`, `GEMAN_MCCLURE`, `HALF_NORM` (smooth ℓ½) | `RobustKernelMethod.build`, for the `kernel` of the averaging and positioning parameters |
 | `LinearSystemMethod` | `AUTOMATIC` (dense or sparse by the predicted fill-in), `DENSE_CHOLESKY`, `SPARSE_LU`, `CONJUGATE_GRADIENT` (block-Jacobi preconditioned) | `LinearSystemMethod.build`, for the `linear_solver` of the averaging and positioning parameters |
 | `DerivativeMethod` | `ANALYTIC`, `CENTRAL_DIFFERENCE` (to verify a model's Jacobians) | `WeightedRefinement` |
-| `SimilarityMethod` | `MAHALANOBIS` (maximum likelihood under each target's information), `CLOSED_FORM` (Umeyama or Horn) | `SimilarityAligner` |
+| `SimilarityMethod` | `MAHALANOBIS` (maximum likelihood under each target's information by Gauss-Newton), `CLOSED_FORM` (Umeyama or Horn, re-solved to the same maximum likelihood) | `SimilarityMethod.build`, for the `estimator` of `SimilarityAligner` |
 | `ScaleEstimator` | `LEAST_SQUARES` (Umeyama, 1991), `SYMMETRIC` (Horn, 1987; inverse-consistent) | `ClosedFormSimilarityEstimator` |
 | `RotationConstraint` / `ScaleConstraint` | `FREE`, `VERTICAL_AXIS`, `FIXED` / `FREE`, `FIXED` | `AlignmentConstraints` |
 | `AlignmentDistance` | `MAHALANOBIS` (standard deviations), `EUCLIDEAN` (target units) | `SimilarityResidualCalculator`, `RobustAlignmentParameters` |

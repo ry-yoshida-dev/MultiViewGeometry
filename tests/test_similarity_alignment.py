@@ -749,11 +749,9 @@ def test_result_covariance_follows_the_estimator_condition_limit() -> None:
     scene = SimilarityScene.generate(
         6, seed=33, horizontal_sigma=0.05, vertical_sigma=0.05
     )
-    closed = SimilarityAligner(method=SimilarityMethod.CLOSED_FORM)
-    assert closed.estimator is closed.closed_form
+    closed = SimilarityAligner(estimator=SimilarityMethod.CLOSED_FORM.build())
     assert closed.align(scene.correspondences).covariance is not None
     strict = SimilarityAligner(
-        method=SimilarityMethod.CLOSED_FORM,
-        closed_form=ClosedFormSimilarityEstimator(condition_limit=1.0 + 1e-9),
+        estimator=ClosedFormSimilarityEstimator(condition_limit=1.0 + 1e-9),
     )
     assert strict.align(scene.correspondences).covariance is None
