@@ -10,6 +10,7 @@ from sample_consensus import (
     TerminationCriterion,
 )
 
+from ..linear_algebra import LinearAlgebra
 from .constraints import AlignmentConstraints
 from .distance import AlignmentDistance
 from .estimators.closed_form import ClosedFormSimilarityEstimator
@@ -97,7 +98,7 @@ class RobustAlignmentParameters:
             The runner; its ``try_run`` returns ``None`` when no sample determines a
             transform.
         """
-        total_information = correspondences.weights * correspondences.observation_counts
+        total_information = LinearAlgebra.einsum("nii->n", correspondences.information)
         return SACRunner(
             solver=SimilaritySolver(constraints, self.closed_form),
             residual_calculator=SimilarityResidualCalculator(self.distance),

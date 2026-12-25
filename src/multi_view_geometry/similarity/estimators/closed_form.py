@@ -26,23 +26,25 @@ class ClosedFormSimilarityEstimator(SimilarityEstimator):
     """
     Weighted closed-form alignment: Umeyama's or Horn's method under constraints.
 
-    Each pair is weighted by its mean information over the directions its target
-    measures (see `PointCorrespondences.weights`), so the solution is exact for
-    information that is isotropic within those directions. Directions a target does
-    not measure, such as the height of a GPS fix without altitude or the position of a
-    levelled benchmark, are filled from the transform itself and re-solved, an
-    expectation-maximization on the missing components that converges to the fit of
-    the measured components alone: a partial target pulls the solution only where it
-    was measured, whatever placeholder it holds elsewhere. Plain expectation-
-    maximization crawls when the measured directions barely determine part of the
-    transform, as heights of a flat site known at a few points do for its tilt, so
-    each cycle is extrapolated by SQUAREM (Varadhan and Roland, 2008) and kept only
-    where it fits the measured components at least as well. The free rotation comes
-    from Rotation's weighted Wahba solver (SVD for Kabsch–Umeyama, quaternion for
-    Horn), the rotation about a vertical axis from the angle of the weighted
-    horizontal cross-covariance, and the scale from `ScaleEstimator`. Every step is
-    batched, so thousands of minimal samples are solved in one call (see
-    `solve_batch`).
+    Each pair is weighted by the largest eigenvalue of its information (see
+    `PointCorrespondences.weights`), which is exact for isotropic information. The
+    rest of each target is filled from the transform itself in proportion to how
+    much weaker it is (see `PointCorrespondences.imputation_matrices`), all of it in
+    directions the target does not measure, such as the height of a GPS fix without
+    altitude or the position of a levelled benchmark, and re-solved. The weighted fit
+    majorizes the Mahalanobis cost, so the re-solves descend it and converge to the
+    maximum-likelihood transform under the full information of every target, the
+    fit of `MahalanobisSimilarityEstimator`: a target pulls the solution only as
+    much as its information allows, and a direction measured very weakly acts like
+    an unmeasured one. These re-solves crawl when the strong directions barely
+    determine part of the transform, as heights of a flat site known at a few points
+    do for its tilt, so each cycle is extrapolated by SQUAREM (Varadhan and Roland,
+    2008) and kept only where it lowers the cost at least as much as two plain
+    cycles. The free rotation comes from Rotation's weighted Wahba solver (SVD for
+    Kabsch–Umeyama, quaternion for Horn), the rotation about a vertical axis from the
+    angle of the weighted horizontal cross-covariance, and the scale from
+    `ScaleEstimator`. Every step is batched, so thousands of minimal samples are
+    solved in one call (see `solve_batch`).
 
     Parameters
     ----------
@@ -56,8 +58,7 @@ class ClosedFormSimilarityEstimator(SimilarityEstimator):
         ratio of horizontal to total spread below which a vertical-axis rotation is.
     imputation_iterations : int, default 100
         Largest number of accelerated cycles, three re-solves each, after filling
-        the unmeasured directions of the targets; unused when every target is fully
-        measured.
+        the targets; unused when every target is isotropic.
     imputation_tolerance : float, default 1e-12
         Largest change of the filled targets, relative to the spread of the targets,
         at which the re-solves stop.
@@ -135,13 +136,13 @@ class ClosedFormSimilarityEstimator(SimilarityEstimator):
             correspondences.weights[np.newaxis],
             constraints,
             None
-            if correspondences.is_complete
-            else correspondences.unmeasured_projectors[np.newaxis],
+            if correspondences.is_isotropic
+            else correspondences.imputation_matrices[np.newaxis],
         )
         if not bool(is_valid.all()):
             raise ValueError("the pairs do not determine a transform")
         similarity = similarities.similarity(0)
-        if not correspondences.is_complete:
+        if not correspondences.is_isotropic:
             linearization = SimilarityLinearization.at(
                 correspondences.source - np.mean(correspondences.source, axis=0),
                 correspondences.target,
@@ -163,7 +164,7 @@ class ClosedFormSimilarityEstimator(SimilarityEstimator):
         target: Float64Array,
         weights: Float64Array,
         constraints: AlignmentConstraints,
-        unmeasured_projectors: Float64Array | None = None,
+        imputation_matrices: Float64Array | None = None,
     ) -> tuple[Similarities, BoolArray]:
         """
         Estimate one transform per group of weighted pairs, without validation.
@@ -178,10 +179,11 @@ class ClosedFormSimilarityEstimator(SimilarityEstimator):
             Non-negative weights, shape (B, M).
         constraints : AlignmentConstraints
             Which transforms are allowed.
-        unmeasured_projectors : Float64Array | None, default None
-            Projectors of the targets onto their unmeasured directions, shape
-            (B, M, 3, 3), whose components are filled from the transform and
-            re-solved; ``None`` when every target is fully measured.
+        imputation_matrices : Float64Array | None, default None
+            Fraction of each target filled from the transform, per direction, such
+            as `PointCorrespondences.imputation_matrices`, shape (B, M, 3, 3); with
+            the weights, they define the information ``wᵢ (I − Fᵢ)`` that the
+            re-solves fit. ``None`` when every target is isotropic.
 
         Returns
         -------
@@ -192,7 +194,7 @@ class ClosedFormSimilarityEstimator(SimilarityEstimator):
         similarities, is_valid = self._solve_complete(
             source, target, weights, constraints
         )
-        if unmeasured_projectors is None:
+        if imputation_matrices is None:
             return similarities, is_valid
         spread = np.sqrt(
             np.mean(
@@ -203,15 +205,15 @@ class ClosedFormSimilarityEstimator(SimilarityEstimator):
         tolerance = self.imputation_tolerance * np.maximum(
             spread, np.finfo(np.float64).tiny
         )
-        measured_projectors = np.eye(3) - unmeasured_projectors
-        filled = self._filled(similarities, source, target, unmeasured_projectors)
+        measured_fractions = np.eye(3) - imputation_matrices
+        filled = self._filled(similarities, source, target, imputation_matrices)
         for _ in range(self.imputation_iterations):
             once, _ = self._solve_complete(source, filled, weights, constraints)
-            first = self._filled(once, source, target, unmeasured_projectors)
+            first = self._filled(once, source, target, imputation_matrices)
             twice, twice_valid = self._solve_complete(
                 source, first, weights, constraints
             )
-            second = self._filled(twice, source, target, unmeasured_projectors)
+            second = self._filled(twice, source, target, imputation_matrices)
             step = first - filled
             curvature = second - 2.0 * first + filled
             step_norm = np.sum(step**2, axis=(1, 2))
@@ -230,11 +232,9 @@ class ClosedFormSimilarityEstimator(SimilarityEstimator):
             accelerated, accelerated_valid = self._solve_complete(
                 source, extrapolated, weights, constraints
             )
-            is_accelerated = self._measured_misfit(
-                accelerated, source, target, weights, measured_projectors
-            ) <= self._measured_misfit(
-                twice, source, target, weights, measured_projectors
-            )
+            is_accelerated = self._cost(
+                accelerated, source, target, weights, measured_fractions
+            ) <= self._cost(twice, source, target, weights, measured_fractions)
             similarities = Similarities(
                 np.where(is_accelerated, accelerated.scales, twice.scales),
                 np.where(
@@ -249,7 +249,7 @@ class ClosedFormSimilarityEstimator(SimilarityEstimator):
                 ),
             )
             is_valid = np.where(is_accelerated, accelerated_valid, twice_valid)
-            updated = self._filled(similarities, source, target, unmeasured_projectors)
+            updated = self._filled(similarities, source, target, imputation_matrices)
             change = np.max(np.abs(updated - filled), axis=(1, 2))
             filled = updated
             if bool(np.all(change <= tolerance)):
@@ -261,24 +261,24 @@ class ClosedFormSimilarityEstimator(SimilarityEstimator):
         similarities: Similarities,
         source: Float64Array,
         target: Float64Array,
-        unmeasured_projectors: Float64Array,
+        imputation_matrices: Float64Array,
     ) -> Float64Array:
-        """Fill the unmeasured directions of the targets from the transforms."""
+        """Fill the targets from the transforms, in proportion to their weakness."""
         gaps = similarities.apply_each(source) - target
-        return target + (unmeasured_projectors @ gaps[..., np.newaxis])[..., 0]
+        return target + (imputation_matrices @ gaps[..., np.newaxis])[..., 0]
 
     @staticmethod
-    def _measured_misfit(
+    def _cost(
         similarities: Similarities,
         source: Float64Array,
         target: Float64Array,
         weights: Float64Array,
-        measured_projectors: Float64Array,
+        measured_fractions: Float64Array,
     ) -> Float64Array:
-        """Return the weighted squared misfit of each group in measured directions."""
+        """Return the Mahalanobis cost ``Σ wᵢ eᵢᵀ (I − Fᵢ) eᵢ`` of each group."""
         gaps = similarities.apply_each(source) - target
-        measured = (measured_projectors @ gaps[..., np.newaxis])[..., 0]
-        return np.sum(weights * np.sum(measured**2, axis=2), axis=1)
+        measured = (measured_fractions @ gaps[..., np.newaxis])[..., 0]
+        return np.sum(weights * np.sum(gaps * measured, axis=2), axis=1)
 
     def _solve_complete(
         self,

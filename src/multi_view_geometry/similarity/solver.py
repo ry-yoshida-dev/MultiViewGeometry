@@ -22,8 +22,8 @@ class SimilaritySolver(Solver[PointCorrespondences, Similarity]):
     Similarity transforms from minimal samples and weighted pairs, for sample consensus.
 
     Minimal samples and weighted refits are both solved by the batched closed form,
-    so a batch of hypotheses costs a handful of array operations, partial targets
-    contributing their measured directions only. Samples whose targets measure fewer
+    so a batch of hypotheses costs a handful of array operations, each target
+    contributing as its information allows. Samples whose targets measure fewer
     components than the transform has parameters, or whose points are too close to
     collinear (free rotation) or to a vertical line (rotation about the vertical
     axis), relative to their size, are screened out before solving.
@@ -161,7 +161,7 @@ class SimilaritySolver(Solver[PointCorrespondences, Similarity]):
             CorrespondenceRows.target(samples),
             CorrespondenceRows.weights(samples),
             self.constraints,
-            self._unmeasured_projectors(samples),
+            self._imputation_matrices(samples),
         )
         return similarities.parameters[is_valid]
 
@@ -197,7 +197,7 @@ class SimilaritySolver(Solver[PointCorrespondences, Similarity]):
             CorrespondenceRows.target(rows)[np.newaxis],
             (weights * CorrespondenceRows.weights(rows))[np.newaxis],
             self.constraints,
-            self._unmeasured_projectors(rows[np.newaxis]),
+            self._imputation_matrices(rows[np.newaxis]),
         )
         if not bool(is_valid.all()):
             return None
@@ -221,7 +221,7 @@ class SimilaritySolver(Solver[PointCorrespondences, Similarity]):
         return Similarities.from_parameters(parameters[np.newaxis]).similarity(0)
 
     @staticmethod
-    def _unmeasured_projectors(rows: Float64Array) -> Float64Array | None:
-        """Return the unmeasured projectors of groups of rows, None when all are zero."""
-        projectors = CorrespondenceRows.unmeasured_projectors(rows)
-        return projectors if bool(np.any(projectors)) else None
+    def _imputation_matrices(rows: Float64Array) -> Float64Array | None:
+        """Return the imputation matrices of groups of rows, None when all are zero."""
+        matrices = CorrespondenceRows.imputation_matrices(rows)
+        return matrices if bool(np.any(matrices)) else None

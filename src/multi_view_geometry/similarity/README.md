@@ -11,7 +11,7 @@ Similarity transforms between point sets, such as a reconstruction and measured 
 | [transform.py](transform.py) | `Similarity`: scale, rotation, and translation, applied to points and cameras |
 | [transforms.py](transforms.py) | `Similarities`: a batch of transforms as rows of parameters |
 | [world_transformable.py](world_transformable.py) | `WorldTransformable`: cameras and poses that follow a transform of the world |
-| [point_correspondences.py](point_correspondences.py) | `PointCorrespondences`: source points and measured targets with information matrices, their weights, ranks, and unmeasured directions |
+| [point_correspondences.py](point_correspondences.py) | `PointCorrespondences`: source points and measured targets with information matrices, their weights, ranks, and the parts the closed form fills |
 | [rotation_constraint.py](rotation_constraint.py) | `RotationConstraint`: free, vertical-axis, or fixed rotation |
 | [scale_constraint.py](scale_constraint.py) | `ScaleConstraint`: free or fixed scale |
 | [constraints.py](constraints.py) | `AlignmentConstraints`: the constraints with their fixed values and minimal sample size |

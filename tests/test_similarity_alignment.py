@@ -112,7 +112,7 @@ def test_symmetric_scale_is_inverse_consistent() -> None:
     assert not ScaleEstimator.LEAST_SQUARES.is_inverse_consistent
 
 
-def test_mahalanobis_minimizes_anisotropic_cost() -> None:
+def test_both_estimators_minimize_anisotropic_cost() -> None:
     scene = SimilarityScene.generate(
         40, seed=6, horizontal_sigma=0.2, vertical_sigma=3.0
     )
@@ -121,8 +121,8 @@ def test_mahalanobis_minimizes_anisotropic_cost() -> None:
         scene.correspondences, constraints
     )
     closed = ClosedFormSimilarityEstimator().solve(scene.correspondences, constraints)
-    assert scene.cost(estimate) < scene.cost(closed)
     assert_minimum(scene, estimate, list(range(7)))
+    assert_same(closed, estimate)
 
 
 def test_mahalanobis_equals_closed_form_for_isotropic_information() -> None:
@@ -371,22 +371,27 @@ def test_pairs_without_any_height_raise(solver: SimilarityEstimator) -> None:
         _ = solver.solve(correspondences, AlignmentConstraints())
 
 
-def test_weights_are_the_mean_measured_information() -> None:
+def test_weights_are_the_strongest_information() -> None:
     scene = SimilarityScene.generate(4, seed=24)
     correspondences = PointCorrespondences.with_standard_deviations(
         scene.source,
         scene.target,
         np.array([[1.0, 1.0, 2.0], [0.5, 0.5, 0.5], [1.0, 1.0, np.inf], [np.inf] * 3]),
     )
-    np.testing.assert_allclose(correspondences.weights, [0.75, 4.0, 1.0, 0.0])
+    np.testing.assert_allclose(correspondences.weights, [1.0, 4.0, 1.0, 0.0])
     np.testing.assert_array_equal(correspondences.observation_counts, [3, 3, 2, 0])
     np.testing.assert_allclose(
-        correspondences.unmeasured_projectors[2:],
-        [np.diag([0.0, 0.0, 1.0]), np.eye(3)],
+        correspondences.imputation_matrices,
+        [
+            np.diag([0.0, 0.0, 0.75]),
+            np.zeros((3, 3)),
+            np.diag([0.0, 0.0, 1.0]),
+            np.eye(3),
+        ],
         atol=1e-15,
     )
-    assert not correspondences.is_complete
-    assert correspondences.subset(np.arange(2)).is_complete
+    assert not correspondences.is_isotropic
+    assert correspondences.subset(np.arange(1, 2)).is_isotropic
 
 
 def test_batch_flags_undetermined_groups() -> None:
@@ -546,6 +551,28 @@ def test_scarce_heights_of_a_flat_site_are_solved(solver: SimilarityEstimator) -
     assert_same(solver.solve(pairs, AlignmentConstraints()), truth, 1e-7)
 
 
+@pytest.mark.parametrize("height_sigma", [1e3, 1e5, np.inf])
+def test_weakly_measured_directions_act_like_unmeasured_ones(
+    height_sigma: float,
+) -> None:
+    scene = SimilarityScene.generate(10, seed=37)
+    generator = np.random.default_rng(38)
+    target = scene.truth.apply(scene.source) + generator.normal(0.0, 0.5, (10, 3))
+    target[3:, 2] += 500.0
+    deviations = np.ones((10, 3))
+    deviations[3:, 2] = height_sigma
+    pairs = PointCorrespondences.with_standard_deviations(
+        scene.source, target, deviations
+    )
+    closed = ClosedFormSimilarityEstimator().solve(pairs, AlignmentConstraints())
+    maximum_likelihood = MahalanobisSimilarityEstimator().solve(
+        pairs, AlignmentConstraints()
+    )
+    assert_same(closed, maximum_likelihood, 1e-8)
+    errors = closed.apply(scene.source) - scene.truth.apply(scene.source)
+    assert np.max(np.abs(errors)) < 5.0
+
+
 def test_partial_targets_are_robustly_aligned() -> None:
     scene, correspondences = partial_scene(31, 40.0)
     target = correspondences.target.copy()
@@ -615,7 +642,7 @@ def test_point_covariances_match_the_spread_of_transformed_points() -> None:
 
 def test_result_covariance_follows_the_estimator_condition_limit() -> None:
     scene = SimilarityScene.generate(
-        6, seed=33, horizontal_sigma=0.05, vertical_sigma=0.2
+        6, seed=33, horizontal_sigma=0.05, vertical_sigma=0.05
     )
     closed = SimilarityAligner(method=SimilarityMethod.CLOSED_FORM)
     assert closed.estimator is closed.closed_form

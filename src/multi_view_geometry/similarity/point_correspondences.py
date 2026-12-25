@@ -225,53 +225,60 @@ class PointCorrespondences:
     @cached_property
     def weights(self) -> Float64Array:
         """
-        Return a scalar weight per pair: its mean information over measured directions.
+        Return a scalar weight per pair: the largest eigenvalue of its information.
 
-        It is exact for information that is isotropic within the measured directions,
-        such as a full isotropic measurement or a fix with equal east and north
-        accuracy and no height; the closed-form estimator fills the unmeasured
-        directions of a target from the current transform (see
-        `unmeasured_projectors`), so they need no weight.
+        No scalar weight reproduces anisotropic information, so the closed-form
+        estimator weights each pair by its strongest direction and fills the rest of
+        the target from the current transform in proportion to how much weaker it is
+        (see `imputation_matrices`): the weighted fit then majorizes the Mahalanobis
+        cost, and its fixed point is the maximum-likelihood transform. A direction
+        measured a million times more weakly than the strongest one is filled almost
+        entirely, like an unmeasured one.
 
         Returns
         -------
         Float64Array
-            ``trace(Ω) / rank(Ω)``, zero for a pair without information, shape (N,).
+            ``λ_max(Ωᵢ)``, zero for a pair without information, shape (N,).
         """
         eigenvalues, _ = self._eigen
-        total = np.sum(np.where(self.is_measured_direction, eigenvalues, 0.0), axis=1)
-        return np.asarray(
-            total / np.maximum(self.observation_counts, 1), dtype=np.float64
-        )
+        return np.asarray(eigenvalues[:, -1], dtype=np.float64)
 
     @cached_property
-    def unmeasured_projectors(self) -> Float64Array:
+    def imputation_matrices(self) -> Float64Array:
         """
-        Return the projector of each target onto the directions it does not measure.
+        Return the fraction of each target that the transform fills, per direction.
 
         Returns
         -------
         Float64Array
-            Orthogonal projectors onto the null space of each information matrix, zero
-            for a full measurement, shape (N, 3, 3).
+            ``I − Ωᵢ / λ_max(Ωᵢ)``, symmetric with eigenvalues in [0, 1]: zero for
+            isotropic information, the projector onto the unmeasured directions for
+            information that is isotropic within the measured ones, and the identity
+            for a pair without information, shape (N, 3, 3).
         """
-        _, eigenvectors = self._eigen
-        unmeasured = (
-            eigenvectors * np.logical_not(self.is_measured_direction)[:, np.newaxis, :]
+        eigenvalues, eigenvectors = self._eigen
+        largest = eigenvalues[:, -1:]
+        is_informed = largest > 0.0
+        fractions = np.where(
+            is_informed, 1.0 - eigenvalues / np.where(is_informed, largest, 1.0), 1.0
         )
-        return unmeasured @ np.swapaxes(eigenvectors, 1, 2)
+        fractions = np.where(fractions > RANK_TOLERANCE, fractions, 0.0)
+        return (eigenvectors * fractions[:, np.newaxis, :]) @ np.swapaxes(
+            eigenvectors, 1, 2
+        )
 
     @property
-    def is_complete(self) -> bool:
+    def is_isotropic(self) -> bool:
         """
-        Whether every target is measured in every direction.
+        Whether every target is equally accurate in every direction.
 
         Returns
         -------
         bool
-            ``True`` when every information matrix has full rank.
+            ``True`` when no part of any target needs filling, so the closed form
+            needs no iteration.
         """
-        return bool(np.all(np.equal(self.observation_counts, 3)))
+        return not bool(np.any(self.imputation_matrices))
 
     def squared_mahalanobis(self, errors: Float64Array) -> Float64Array:
         """

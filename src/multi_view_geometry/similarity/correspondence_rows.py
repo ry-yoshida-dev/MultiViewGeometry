@@ -15,8 +15,9 @@ class CorrespondenceRows:
 
     Each row holds the source point, the target point, the whitening matrix ``W`` of
     the target (row-major, with ``Wᵀ W`` its information), its scalar weight, its
-    number of observations, and the projector onto its unmeasured directions
-    (row-major), 26 columns in all, so that the solver and the residual calculator
+    number of observations, and the fraction of it that the closed form fills from
+    the transform (row-major, see `PointCorrespondences.imputation_matrices`), 26
+    columns in all, so that the solver and the residual calculator
     read the same columns.
     """
 
@@ -47,7 +48,7 @@ class CorrespondenceRows:
                 whitening.reshape(-1, 9),
                 correspondences.weights[:, np.newaxis],
                 correspondences.observation_counts[:, np.newaxis].astype(np.float64),
-                correspondences.unmeasured_projectors.reshape(-1, 9),
+                correspondences.imputation_matrices.reshape(-1, 9),
             ],
             axis=1,
         )
@@ -116,7 +117,7 @@ class CorrespondenceRows:
         Returns
         -------
         Float64Array
-            Mean information over the measured directions, shape (...,).
+            Largest eigenvalue of each information matrix, shape (...,).
         """
         return rows[..., 15]
 
@@ -138,9 +139,9 @@ class CorrespondenceRows:
         return rows[..., 16]
 
     @staticmethod
-    def unmeasured_projectors(rows: Float64Array) -> Float64Array:
+    def imputation_matrices(rows: Float64Array) -> Float64Array:
         """
-        Return the projectors of the targets onto their unmeasured directions.
+        Return the fraction of each target that the closed form fills, per direction.
 
         Parameters
         ----------
@@ -150,7 +151,7 @@ class CorrespondenceRows:
         Returns
         -------
         Float64Array
-            Projectors, shape (..., 3, 3).
+            ``I − Ω / λ_max(Ω)`` of each row, shape (..., 3, 3).
         """
         return rows[..., 17:26].reshape(CorrespondenceRows._matrix_shape(rows))
 

@@ -32,12 +32,13 @@ class MahalanobisSimilarityEstimator(SimilarityEstimator):
     Gauss-Newton refines the closed-form solution with analytic Jacobians, the
     rotation updated on the manifold (``R ← exp(δ) R``) and the scale in logarithm
     (``s ← s·exp(σ)``) so it stays positive; points are centered first, so
-    Earth-centred coordinates lose no precision. The start is the closed form, which
-    fits the measured components of partial targets alone, so any set of pairs whose
+    Earth-centred coordinates lose no precision. The start is the closed form, whose
+    re-solves head for the same maximum likelihood, so any set of pairs whose
     information determines the transform can be solved, such as two full control
-    points with several horizontal-only ones, or levelled heights without positions. A step that would raise the cost
-    is halved, and iteration stops once the full step is below the tolerance. For
-    isotropic information it returns the closed-form solution.
+    points with several horizontal-only ones, or levelled heights without positions;
+    Gauss-Newton finishes it to full precision in a few steps. A step that would
+    raise the cost is halved, and iteration stops once the full step is below the
+    tolerance. For isotropic information it returns the closed-form solution.
 
     Parameters
     ----------
