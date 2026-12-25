@@ -16,6 +16,7 @@ from .direction_residual_functions import (
 from .direction_solution import DirectionSolution
 from .direction_solver import DirectionSolver
 from .direction_spread import DirectionSpread
+from .direction_step import DirectionStep
 from .global_positioner import GlobalPositioner
 from .initialization_method import PositionInitializationMethod
 from .observation_rays import ObservationRays
@@ -45,6 +46,7 @@ __all__ = [
     "DirectionSolution",
     "DirectionSolver",
     "DirectionSpread",
+    "DirectionStep",
     "GlobalPositioner",
     "GlobalPositioningParameters",
     "GlobalPositions",

@@ -25,6 +25,7 @@ from multi_view_geometry import (
 )
 from multi_view_geometry.global_positioning import (
     BataDirectionResidualFunction,
+    BlockLaplacian,
     DirectionGraph,
     DirectionSolver,
     DirectionSpread,
@@ -495,3 +496,50 @@ def test_scatter_and_accumulate_sum_over_the_measurement_ends() -> None:
     np.add.at(both, sources, values)
     np.testing.assert_allclose(graph.scatter(values), signed, atol=1e-12)
     np.testing.assert_allclose(graph.accumulate(values), both, atol=1e-12)
+
+
+def _small_problem(
+    seed: int,
+) -> tuple[DirectionSolver, DirectionGraph, np.ndarray, np.ndarray]:
+    generator = np.random.default_rng(seed)
+    scene = positioning_scene(6, 20, generator)
+    rays = add_noise(scene.rays, 1e-2, generator)
+    count = 6 + 20
+    graph = DirectionGraph(
+        6,
+        count,
+        scene.camera_indices,
+        6 + scene.point_indices,
+        rays,
+        np.ones(len(rays)),
+    )
+    solver = DirectionSolver(
+        BataDirectionResidualFunction(),
+        HuberRobustKernel(0.01),
+        1e-5,
+        100,
+        1e-5,
+        AutomaticLinearSystemSolver(),
+    )
+    positions = np.concatenate([scene.centers, scene.points]) + generator.normal(
+        0.0, 0.1, (count, 3)
+    )
+    scales = generator.uniform(0.5, 1.5, len(rays))
+    return (solver, graph, positions, scales)
+
+
+def test_the_predicted_decrease_matches_the_cost_for_short_steps() -> None:
+    solver, graph, positions, scales = _small_problem(17)
+    laplacian = BlockLaplacian.from_graph(graph, AutomaticLinearSystemSolver())
+    is_fixed_node = graph.fixed_nodes()
+    is_fixed_scale = solver.fixed_scales(graph)
+    cost = solver.cost(graph, positions, scales)
+    for damping in (1e4, 1e6):
+        step = solver.step(
+            laplacian, positions, scales, damping, is_fixed_node, is_fixed_scale
+        )
+        actual = cost - solver.cost(
+            graph, positions + step.positions, scales + step.scales
+        )
+        assert step.predicted_decrease > 0.0
+        assert math.isclose(actual, step.predicted_decrease, rel_tol=1e4 / damping)

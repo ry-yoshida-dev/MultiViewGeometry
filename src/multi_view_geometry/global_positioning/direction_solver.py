@@ -13,6 +13,7 @@ from .block_laplacian import BlockLaplacian
 from .direction_graph import DirectionGraph
 from .direction_residual_function import DirectionResidualFunction
 from .direction_solution import DirectionSolution
+from .direction_step import DirectionStep
 
 INITIAL_TRUST_RADIUS = 1e4
 """Initial trust region radius, the inverse of the first damping; Ceres' default."""
@@ -33,16 +34,21 @@ class DirectionSolver:
     Positions and scales minimizing robust direction residuals, by Levenberg-Marquardt.
 
     Minimizes ``Σ w_e ρ(|r_e|²) / 2`` over the positions of all nodes and the
-    scale of every measurement, with the scales bounded below, as Ceres does for
-    GLOMAP's global positioning. Each step eliminates the scales, scalar per
-    measurement, and then the eliminated nodes, 3 x 3 per node, and solves the
-    reduced system over the kept nodes, the Schur complement that Ceres'
-    ``SPARSE_SCHUR`` solves. Scales on their bound that a step would push below
-    it are held for that step, the active set of a projected Newton method.
-    The positions of one kept node per connected
-    component stay fixed, and for a scale-invariant residual so does the scale
-    of one measurement per component: both are exact gauge choices that leave
-    the cost unchanged. Robust kernels enter through their weights ``ρ'``.
+    scale of every measurement, with the scales bounded below, the problem of
+    GLOMAP's global positioning. Each step is a damped Gauss-Newton step of the
+    residuals reweighted by ``ρ'``, iteratively reweighted least squares:
+    Ceres, which GLOMAP uses, applies Triggs' correction with ``ρ''`` instead,
+    which changes the path but not the stationary points. Each step eliminates
+    the scales, scalar per measurement, and then the eliminated nodes, 3 x 3 per
+    node, and solves the reduced system over the kept nodes, the Schur
+    complement that Ceres' ``SPARSE_SCHUR`` solves. Scales on their bound that a
+    step would push below it are held for that step, the active set of a
+    projected Newton method, and the predicted decrease is that of the clipped
+    step.
+
+    The positions of one kept node per connected component stay fixed, and for
+    a scale-invariant residual so does the scale of one measurement per
+    component: both are exact gauge choices that leave the cost unchanged.
 
     Parameters
     ----------
@@ -91,9 +97,7 @@ class DirectionSolver:
         """
         is_fixed_node = graph.fixed_nodes()
         is_active = graph.edges.degrees > 0
-        is_fixed_scale = np.zeros(graph.count, dtype=np.bool_)
-        if self.residual.is_scale_invariant:
-            is_fixed_scale[graph.component_first_measurements()] = True
+        is_fixed_scale = self.fixed_scales(graph)
         laplacian = BlockLaplacian.from_graph(graph, self.linear_solver)
         current_positions = positions.copy()
         current_scales = scales.copy()
@@ -104,8 +108,7 @@ class DirectionSolver:
         is_converged = graph.count == 0
         is_solved = True
         while iterations < self.max_iterations and not is_converged:
-            iterations += 1
-            position_steps, scale_steps, predicted, is_step_solved = self._step(
+            step = self.step(
                 laplacian,
                 current_positions,
                 current_scales,
@@ -113,17 +116,17 @@ class DirectionSolver:
                 is_fixed_node,
                 is_fixed_scale,
             )
-            is_solved = is_solved and is_step_solved
-            candidate_positions = current_positions + position_steps
-            candidate_scales = np.maximum(
-                current_scales + scale_steps, self.scale_lower_bound
-            )
+            iterations += 1
+            is_solved = is_solved and step.is_solved
+            candidate_positions = current_positions + step.positions
+            candidate_scales = current_scales + step.scales
             candidate_cost = self.cost(graph, candidate_positions, candidate_scales)
             actual = cost - candidate_cost
+            predicted = step.predicted_decrease
             ratio = actual / predicted if predicted > 0.0 else -1.0
             if candidate_cost < cost and ratio > MINIMUM_RELATIVE_DECREASE:
                 size = math.sqrt(
-                    float(np.sum(position_steps**2)) + float(np.sum(scale_steps**2))
+                    float(np.sum(step.positions**2)) + float(np.sum(step.scales**2))
                 )
                 norm = math.sqrt(
                     float(np.sum(current_positions[is_active] ** 2))
@@ -154,6 +157,18 @@ class DirectionSolver:
             is_converged=is_converged and is_solved,
         )
 
+    def fixed_scales(self, graph: DirectionGraph) -> BoolArray:
+        """
+        Return whether each scale is held as the gauge, (E,).
+
+        For a scale-invariant residual the first measurement of each connected
+        component; none otherwise.
+        """
+        is_fixed_scale = np.zeros(graph.count, dtype=np.bool_)
+        if self.residual.is_scale_invariant:
+            is_fixed_scale[graph.component_first_measurements()] = True
+        return is_fixed_scale
+
     def cost(
         self, graph: DirectionGraph, positions: Float64Array, scales: Float64Array
     ) -> float:
@@ -174,7 +189,7 @@ class DirectionSolver:
         squared = LinearAlgebra.dot(residuals, residuals)
         return 0.5 * float(np.sum(graph.weights * self.kernel.costs(squared)))
 
-    def _step(
+    def step(
         self,
         laplacian: BlockLaplacian,
         positions: Float64Array,
@@ -182,8 +197,25 @@ class DirectionSolver:
         damping: float,
         is_fixed_node: BoolArray,
         is_fixed_scale: BoolArray,
-    ) -> tuple[Float64Array, Float64Array, float, bool]:
-        # Return the position and scale steps and the decrease the model predicts.
+    ) -> DirectionStep:
+        """
+        Return the damped step at positions and scales, with its predicted decrease.
+
+        Parameters
+        ----------
+        laplacian : BlockLaplacian
+            Solver of the reduced systems of the graph.
+        positions : Float64Array
+            Positions of all nodes, (node_count, 3).
+        scales : Float64Array
+            Scales of all measurements, (E,), at least the lower bound.
+        damping : float
+            Levenberg-Marquardt damping λ, the inverse trust region radius.
+        is_fixed_node : BoolArray
+            Whether each node's position is held, (node_count,).
+        is_fixed_scale : BoolArray
+            Whether each scale is held, (E,).
+        """
         graph = laplacian.graph
         sources, targets = graph.sources, graph.targets
         node_count = graph.node_count
@@ -214,7 +246,6 @@ class DirectionSolver:
             :, np.newaxis, np.newaxis
         ] * (couplings[:, :, np.newaxis] * couplings[:, np.newaxis, :])
         shifted = (inverse * scale_gradients)[:, np.newaxis] * couplings
-        original = graph.scatter(target_gradients)
         gradients = graph.scatter(target_gradients - shifted)
         solution = laplacian.solve(
             blocks, damping * node_diagonal, -gradients, is_fixed_node, is_inexact=True
@@ -222,14 +253,14 @@ class DirectionSolver:
         position_steps = solution.values
         moves = position_steps[targets] - position_steps[sources]
         scale_steps = -inverse * (scale_gradients + LinearAlgebra.dot(couplings, moves))
-        # The model decrease of the damped step: (−g·δ + λ δ^T D δ) / 2.
-        predicted = 0.5 * (
-            -float(np.sum(original * position_steps))
-            - float(np.sum(scale_gradients * scale_steps))
-            + damping
-            * (
-                float(np.sum(node_diagonal[:, np.newaxis] * position_steps**2))
-                + float(np.sum(scale_diagonal * scale_steps**2))
-            )
+        clipped = np.maximum(scales + scale_steps, self.scale_lower_bound) - scales
+        # The decrease Σ w (|r|² − |r + J δ|²) / 2 of the reweighted linear model.
+        linearized = (
+            residuals
+            + (-factors)[:, np.newaxis] * moves
+            + clipped[:, np.newaxis] * scale_jacobians
         )
-        return (position_steps, scale_steps, predicted, solution.is_converged)
+        predicted = 0.5 * float(
+            np.sum(weights * (squared - LinearAlgebra.dot(linearized, linearized)))
+        )
+        return DirectionStep(position_steps, clipped, predicted, solution.is_converged)
