@@ -99,9 +99,9 @@ class PositionsAssembler:
         points: Float64Array,
         camera_components: IntegerArray,
         point_components: IntegerArray,
-    ) -> tuple[Float64Array, Float64Array]:
+    ) -> tuple[Float64Array, Float64Array, Float64Array]:
         """
-        Return the positions in the gauge of their positioned cameras.
+        Return the positions in the gauge of their positioned cameras, with the scale factors.
 
         Parameters
         ----------

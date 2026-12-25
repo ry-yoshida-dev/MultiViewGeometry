@@ -63,3 +63,16 @@ class DirectionResidualFunction(ABC):
         lower_bound : float
             Smallest allowed scale.
         """
+
+    @abstractmethod
+    def rescaled(self, scales: Float64Array, factors: Float64Array) -> Float64Array:
+        """
+        Return the scales that keep the residuals when the positions are multiplied.
+
+        Parameters
+        ----------
+        scales : Float64Array
+            Scales with shape (E,).
+        factors : Float64Array
+            Factor multiplying the positions of each measurement, (E,).
+        """

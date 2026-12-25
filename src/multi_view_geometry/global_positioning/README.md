@@ -16,7 +16,7 @@ Camera centers and points from rotated rays, without relative scales: GLOMAP's j
 | [constraint_graph.py](constraint_graph.py) | `ConstraintGraph`: the direction graph with where each observation, point, and direction went |
 | [observation_rays.py](observation_rays.py) | `ObservationRays`: world-frame rays from cameras to points |
 | [relative_directions.py](relative_directions.py) | `RelativeDirections`: world-frame directions between camera centers |
-| [result.py](result.py) | `GlobalPositions`: centers, points, which of them are determined, components, and convergence |
+| [result.py](result.py) | `GlobalPositions`: centers, points, which of them are determined, components, residual angles, scales, and convergence |
 | [direction_graph.py](direction_graph.py) | `DirectionGraph`: unit directions between nodes, some of them eliminated in each solve, with their incidence |
 | [direction_residual.py](direction_residual.py) | `DirectionResidual`: choice of the BATA or LUD residual |
 | [direction_residual_function.py](direction_residual_function.py) | `DirectionResidualFunction`: interface of the residual forms |

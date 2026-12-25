@@ -5,6 +5,7 @@ from dataclasses import dataclass, field
 import numpy as np
 from array_type import BoolArray, Float64Array, IntegerArray
 
+from ..ray_angles import RayAngles
 from ..triangulation import RayTriangulator
 from ..view_rays import ViewRays
 from .constraint_graph import ConstraintGraph
@@ -144,6 +145,8 @@ class GlobalPositioner:
             assembler,
             constraints,
             solution,
+            observations,
+            directions,
             centers,
             points,
             is_point_determined,
@@ -169,24 +172,66 @@ class GlobalPositioner:
         assembler: PositionsAssembler,
         constraints: ConstraintGraph,
         solution: DirectionSolution,
+        observations: ObservationRays,
+        directions: RelativeDirections | None,
         centers: Float64Array,
         points: Float64Array,
         is_point_determined: BoolArray,
         camera_components: IntegerArray,
         point_components: IntegerArray,
     ) -> GlobalPositions:
-        gauged_centers, gauged_points = assembler.gauge(
+        gauged_centers, gauged_points, factors = assembler.gauge(
             centers, points, camera_components, point_components
         )
+        graph = constraints.graph
+        residual = self.parameters.residual.build()
+        node_components = graph.edges.component_indices
+        edge_factors = np.ones(graph.count)
+        has_factor = node_components[graph.sources] >= 0
+        edge_factors[has_factor] = factors[node_components[graph.sources[has_factor]]]
+        edge_scales = residual.rescaled(solution.scales, edge_factors)
+        observation_angles = self._angles(
+            observations.rays,
+            gauged_points[observations.point_indices]
+            - gauged_centers[observations.camera_indices],
+        )
+        if directions is None:
+            direction_angles = np.zeros(0)
+        else:
+            direction_pairs = directions.pairs
+            direction_angles = self._angles(
+                directions.directions,
+                gauged_centers[direction_pairs[:, 1]]
+                - gauged_centers[direction_pairs[:, 0]],
+            )
         return GlobalPositions(
             centers=gauged_centers,
             points=gauged_points,
-            is_camera_determined=assembler.camera_determination(
-                constraints.graph, centers
-            ),
+            is_camera_determined=assembler.camera_determination(graph, centers),
             is_point_determined=is_point_determined,
             camera_component_indices=camera_components,
+            observation_residual_angles=observation_angles,
+            observation_scales=self._edge_values(
+                edge_scales, constraints.observation_edges
+            ),
+            direction_residual_angles=direction_angles,
+            direction_scales=self._edge_values(
+                edge_scales, constraints.direction_edges
+            ),
             cost=solution.cost,
             iterations=solution.iterations,
             is_converged=solution.is_converged,
         )
+
+    @staticmethod
+    def _angles(rays: Float64Array, offsets: Float64Array) -> Float64Array:
+        # NaN where an end is not positioned.
+        angles = RayAngles.between(rays, offsets)
+        return np.where(np.all(np.isfinite(offsets), axis=1), angles, np.nan)
+
+    @staticmethod
+    def _edge_values(values: Float64Array, edges: IntegerArray) -> Float64Array:
+        result = np.full(len(edges), np.nan)
+        is_used = edges >= 0
+        result[is_used] = values[edges[is_used]]
+        return result

@@ -327,6 +327,43 @@ def test_points_and_cameras_are_balanced_as_in_glomap(is_balanced: bool) -> None
     assert np.max(similarity_errors(result.centers, scene.centers)) < 1e-8
 
 
+@pytest.mark.parametrize("method", [JOINT, BATA])
+def test_residual_angles_and_scales_describe_each_measurement(method: Choice) -> None:
+    generator = np.random.default_rng(13)
+    scene = positioning_scene(25, 300, generator)
+    observations, directions = _inputs(scene, generator, 1e-3, 1e-3)
+    result = _position(method, observations, directions)
+    offsets = (
+        result.points[observations.point_indices]
+        - result.centers[observations.camera_indices]
+    )
+    cosines = np.sum(offsets * observations.rays, axis=1) / np.linalg.norm(
+        offsets, axis=1
+    )
+    np.testing.assert_allclose(
+        np.cos(result.observation_residual_angles), cosines, atol=1e-9
+    )
+    assert np.median(result.observation_residual_angles) < 3e-3
+    assert result.direction_residual_angles.shape == (directions.count,)
+    if method is JOINT:
+        # BATA scales are inverse distances in the frame of the result.
+        np.testing.assert_allclose(
+            result.observation_scales, 1.0 / np.linalg.norm(offsets, axis=1), rtol=1e-2
+        )
+        assert np.all(np.isnan(result.direction_scales))
+    else:
+        assert np.all(np.isnan(result.observation_scales))
+        differences = (
+            result.centers[directions.pairs[:, 1]]
+            - result.centers[directions.pairs[:, 0]]
+        )
+        np.testing.assert_allclose(
+            result.direction_scales,
+            1.0 / np.linalg.norm(differences, axis=1),
+            rtol=1e-2,
+        )
+
+
 def test_a_warm_start_at_the_solution_stays_there() -> None:
     generator = np.random.default_rng(14)
     scene = positioning_scene(30, 400, generator)
@@ -417,11 +454,12 @@ def test_spread_is_the_angle_between_two_directions() -> None:
 def test_gauge_leaves_coincident_cameras_unscaled() -> None:
     centers = np.array([[1.0, 2.0, 3.0], [1.0, 2.0, 3.0]])
     points = np.array([[2.0, 2.0, 3.0]])
-    moved_centers, moved_points = PositionGauge.normalized(
+    moved_centers, moved_points, factors = PositionGauge.normalized(
         centers, points, np.array([0, 0]), np.array([0]), np.array([True, True])
     )
     np.testing.assert_allclose(moved_centers, 0.0)
     np.testing.assert_allclose(moved_points, [[1.0, 0.0, 0.0]])
+    np.testing.assert_allclose(factors, [1.0])
 
 
 def test_the_linear_start_keeps_the_constraint_of_the_measurement_weights() -> None:

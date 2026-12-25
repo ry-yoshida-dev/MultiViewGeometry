@@ -52,3 +52,7 @@ class BataDirectionResidualFunction(DirectionResidualFunction):
         squared = LinearAlgebra.dot(differences, differences)
         ratios = projections / np.where(squared > 0.0, squared, 1.0)
         return np.maximum(np.where(squared > 0.0, ratios, lower_bound), lower_bound)
+
+    @override
+    def rescaled(self, scales: Float64Array, factors: Float64Array) -> Float64Array:
+        return scales / factors

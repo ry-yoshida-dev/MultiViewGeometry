@@ -48,3 +48,7 @@ class LudDirectionResidualFunction(DirectionResidualFunction):
         self, directions: Float64Array, differences: Float64Array, lower_bound: float
     ) -> Float64Array:
         return np.maximum(LinearAlgebra.dot(directions, differences), lower_bound)
+
+    @override
+    def rescaled(self, scales: Float64Array, factors: Float64Array) -> Float64Array:
+        return scales * factors

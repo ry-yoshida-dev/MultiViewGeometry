@@ -33,6 +33,19 @@ class GlobalPositions:
         at least the minimum angle.
     camera_component_indices : IntegerArray
         Connected component of each camera, -1 for none, (N,).
+    observation_residual_angles : Float64Array
+        Angle in radians between each observation's ray and its point seen from
+        its camera, (O,); NaN where either is not positioned.
+    observation_scales : Float64Array
+        Scale of each observation in the solve, in the frame of the result,
+        (O,); NaN for observations the solve left out.
+    direction_residual_angles : Float64Array
+        Angle in radians between each relative direction and the difference of
+        its centers, (D,); NaN where a center is not positioned, and empty
+        without directions.
+    direction_scales : Float64Array
+        Scale of each relative direction in the solve, in the frame of the
+        result, (D,); NaN for directions the solve left out.
     cost : float
         Final cost of the solver.
     iterations : int
@@ -46,6 +59,10 @@ class GlobalPositions:
     is_camera_determined: BoolArray
     is_point_determined: BoolArray
     camera_component_indices: IntegerArray
+    observation_residual_angles: Float64Array
+    observation_scales: Float64Array
+    direction_residual_angles: Float64Array
+    direction_scales: Float64Array
     cost: float
     iterations: int
     is_converged: bool

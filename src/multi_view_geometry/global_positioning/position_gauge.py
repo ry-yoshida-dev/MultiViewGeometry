@@ -16,9 +16,9 @@ class PositionGauge:
         camera_components: IntegerArray,
         point_components: IntegerArray,
         is_reference: BoolArray,
-    ) -> tuple[Float64Array, Float64Array]:
+    ) -> tuple[Float64Array, Float64Array, Float64Array]:
         """
-        Return centers and points moved and scaled per component.
+        Return centers and points moved and scaled per component, with the scale factors.
 
         In each component the reference cameras get their centroid at the origin
         and a root-mean-square distance of 1 from it; components whose reference
@@ -36,6 +36,12 @@ class PositionGauge:
             Component of each point, -1 for none, (P,).
         is_reference : BoolArray
             Whether each camera defines the gauge of its component, (N,).
+
+        Returns
+        -------
+        tuple[Float64Array, Float64Array, Float64Array]
+            The moved centers (N, 3) and points (P, 3), and the factor each
+            component was scaled by, (C,).
         """
         count = (
             int(
@@ -73,4 +79,4 @@ class PositionGauge:
         moved_points[is_point] = (points[is_point] - centroids[point_labels]) * scales[
             point_labels, np.newaxis
         ]
-        return (moved_centers, moved_points)
+        return (moved_centers, moved_points, scales)
