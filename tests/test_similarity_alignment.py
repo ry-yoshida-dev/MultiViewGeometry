@@ -551,6 +551,39 @@ def test_scarce_heights_of_a_flat_site_are_solved(solver: SimilarityEstimator) -
     assert_same(solver.solve(pairs, AlignmentConstraints()), truth, 1e-7)
 
 
+@pytest.mark.parametrize("solver", SOLVERS)
+def test_placeholders_of_unmeasured_heights_do_not_matter(
+    solver: SimilarityEstimator,
+) -> None:
+    # Heights far off the site once sent the start, and the fit, to a wrong basin.
+    generator = np.random.default_rng(1)
+    truth = Similarity(
+        scale=2.0,
+        rotation=np.asarray(RotationMatrix.random(generator).value, dtype=np.float64),
+        translation=np.array([10.0, 20.0, 30.0]),
+    )
+    source = generator.normal(0.0, 50.0, (12, 3))
+    deviations = np.full((12, 3), 0.02)
+    deviations[:, 2] = 0.05
+    deviations[6:, 2] = np.inf
+    target = truth.apply(source) + generator.normal(0.0, 0.02, (12, 3))
+    estimates: list[Similarity] = []
+    for _ in range(20):
+        target[6:, 2] = generator.normal(0.0, 1000.0, 6)
+        estimates.append(
+            solver.solve(
+                PointCorrespondences.with_standard_deviations(
+                    source, target, deviations
+                ),
+                AlignmentConstraints(),
+            )
+        )
+    for estimate in estimates[1:]:
+        assert_same(estimate, estimates[0], 1e-8)
+    errors = estimates[0].apply(source) - truth.apply(source)
+    assert np.max(np.abs(errors)) < 1.0
+
+
 @pytest.mark.parametrize("height_sigma", [1e3, 1e5, np.inf])
 def test_weakly_measured_directions_act_like_unmeasured_ones(
     height_sigma: float,

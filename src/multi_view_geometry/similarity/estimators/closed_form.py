@@ -31,7 +31,9 @@ class ClosedFormSimilarityEstimator(SimilarityEstimator):
     rest of each target is filled from the transform itself in proportion to how
     much weaker it is (see `PointCorrespondences.imputation_matrices`), all of it in
     directions the target does not measure, such as the height of a GPS fix without
-    altitude or the position of a levelled benchmark, and re-solved. The weighted fit
+    altitude or the position of a levelled benchmark, and re-solved. The first fill
+    is towards the information-weighted centroid of the targets, so whatever a
+    target holds in a direction it does not measure has no effect. The weighted fit
     majorizes the Mahalanobis cost, so the re-solves descend it and converge to the
     maximum-likelihood transform under the full information of every target, the
     fit of `MahalanobisSimilarityEstimator`: a target pulls the solution only as
@@ -191,11 +193,15 @@ class ClosedFormSimilarityEstimator(SimilarityEstimator):
             The transforms, and whether each group determines its transform, shape
             (B,). Transforms of undetermined groups are unspecified but finite.
         """
-        similarities, is_valid = self._solve_complete(
-            source, target, weights, constraints
-        )
         if imputation_matrices is None:
-            return similarities, is_valid
+            return self._solve_complete(source, target, weights, constraints)
+        measured_fractions = np.eye(3) - imputation_matrices
+        similarities, is_valid = self._solve_complete(
+            source,
+            self._started(target, weights, imputation_matrices, measured_fractions),
+            weights,
+            constraints,
+        )
         spread = np.sqrt(
             np.mean(
                 np.sum((target - np.mean(target, axis=1, keepdims=True)) ** 2, axis=2),
@@ -205,7 +211,6 @@ class ClosedFormSimilarityEstimator(SimilarityEstimator):
         tolerance = self.imputation_tolerance * np.maximum(
             spread, np.finfo(np.float64).tiny
         )
-        measured_fractions = np.eye(3) - imputation_matrices
         filled = self._filled(similarities, source, target, imputation_matrices)
         for _ in range(self.imputation_iterations):
             once, _ = self._solve_complete(source, filled, weights, constraints)
@@ -255,6 +260,24 @@ class ClosedFormSimilarityEstimator(SimilarityEstimator):
             if bool(np.all(change <= tolerance)):
                 break
         return similarities, is_valid
+
+    @staticmethod
+    def _started(
+        target: Float64Array,
+        weights: Float64Array,
+        imputation_matrices: Float64Array,
+        measured_fractions: Float64Array,
+    ) -> Float64Array:
+        """Fill the targets towards their information-weighted centroid."""
+        information = weights[..., np.newaxis, np.newaxis] * measured_fractions
+        centroids = (
+            np.linalg.pinv(np.sum(information, axis=1))
+            @ np.sum(information @ target[..., np.newaxis], axis=1)
+        )[:, np.newaxis, :, 0]
+        return (
+            target
+            + (imputation_matrices @ (centroids - target)[..., np.newaxis])[..., 0]
+        )
 
     @staticmethod
     def _filled(
