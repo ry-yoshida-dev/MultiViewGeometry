@@ -54,7 +54,16 @@ class DirectionSolver:
     except where the optimum lies on the bound, which would freeze the
     positions of a measurement pointing the wrong way: a variable projection
     (Golub and Pereyra, 1973) in its simplest form, exact for any monotone
-    kernel, which can only lower the cost. On a ring of 500 cameras seen
+    kernel, which can only lower the cost. Since every step starts at the
+    optimal scales, the position part of the joint Gauss-Newton step is
+    Kaufman's variable projection step (Kaufman, "A Variable Projection Method
+    for Solving Separable Nonlinear Least Squares Problems", BIT 1975), by the
+    result of Ruhe and Wedin ("Algorithms for Separable Nonlinear Least Squares
+    Problems", SIAM Review 1980); it departs from it only by damping the
+    scales too and by leaving scales whose optimum lies on the bound
+    unprojected. The gain ratio compares the actual decrease, which includes
+    the projection's, with the joint model's prediction, so it may exceed 1;
+    the trust region is updated with the ratio capped at 1. On a ring of 500 cameras seen
     through tracks of four views, with a function tolerance of 1e-12, it
     converges in 63 steps (1.5 s) where the plain iteration had not after 2000
     (41 s); with GLOMAP's tolerance the plain iteration stops after 71 steps
