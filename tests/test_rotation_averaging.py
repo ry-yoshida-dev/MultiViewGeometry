@@ -6,7 +6,11 @@ import numpy as np
 import pytest
 
 from multi_view_geometry import (
+    CauchyRobustKernel,
+    GemanMcClureRobustKernel,
     GlobalRotationAverager,
+    HalfNormRobustKernel,
+    HuberRobustKernel,
     LinearSystemMethod,
     RelativeRotations,
     RobustKernel,
@@ -167,7 +171,13 @@ def test_reversed_and_repeated_pairs_count_alike() -> None:
 
 
 @pytest.mark.parametrize(
-    "kernel", [RobustKernel.GEMAN_MCCLURE, RobustKernel.CAUCHY, RobustKernel.HUBER]
+    "kernel",
+    [
+        GemanMcClureRobustKernel(math.radians(5.0)),
+        CauchyRobustKernel(math.radians(5.0)),
+        HuberRobustKernel(math.radians(5.0)),
+        HalfNormRobustKernel(math.radians(5.0)),
+    ],
 )
 def test_kernels_and_solvers_agree_on_clean_data(kernel: RobustKernel) -> None:
     truth, relative, _ = _scene(60, ONE_DEGREE, 0.0)
@@ -226,7 +236,6 @@ def test_invalid_measurements_are_rejected() -> None:
     [
         functools.partial(RotationAveragingParameters, l1_iterations=-1),
         functools.partial(RotationAveragingParameters, irls_iterations=-1),
-        functools.partial(RotationAveragingParameters, kernel_scale=0.0),
         functools.partial(RotationAveragingParameters, l1_scale=math.inf),
         functools.partial(RotationAveragingParameters, step_tolerance=-1.0),
     ],

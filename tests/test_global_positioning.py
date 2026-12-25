@@ -7,12 +7,13 @@ import pytest
 
 from multi_view_geometry import (
     AutomaticLinearSystemSolver,
+    CauchyRobustKernel,
     GlobalPositioningMethod,
     GlobalPositioningParameters,
     GlobalPositions,
+    HuberRobustKernel,
     ObservationRays,
     RelativeDirections,
-    RobustKernel,
 )
 from multi_view_geometry.global_positioning import (
     DirectionGraph,
@@ -252,7 +253,6 @@ def test_invalid_observations_are_rejected() -> None:
 @pytest.mark.parametrize(
     "create",
     [
-        functools.partial(GlobalPositioningParameters, kernel_scale=0.0),
         functools.partial(GlobalPositioningParameters, scale_lower_bound=-1.0),
         functools.partial(GlobalPositioningParameters, function_tolerance=math.nan),
         functools.partial(GlobalPositioningParameters, initial_extent=0.0),
@@ -272,15 +272,15 @@ def test_invalid_parameters_are_rejected(
 def test_unset_settings_take_the_method_defaults() -> None:
     joint = GlobalPositioningMethod.JOINT.build()
     lud = GlobalPositioningMethod.LUD.build(
-        GlobalPositioningParameters(kernel=RobustKernel.HUBER, kernel_scale=0.5)
+        GlobalPositioningParameters(kernel=HuberRobustKernel(0.5))
     )
     assert isinstance(joint, JointGlobalPositioner)
     assert isinstance(lud, TranslationAveragingGlobalPositioner)
-    assert joint.solver.kernel is RobustKernel.HUBER
+    assert joint.solver.kernel == HuberRobustKernel(0.1)
     assert joint.solver.scale_lower_bound == 1e-5
-    assert lud.solver.kernel is RobustKernel.HUBER
+    assert lud.solver.kernel == HuberRobustKernel(0.5)
     assert lud.solver.scale_lower_bound == 1.0
-    assert GlobalPositioningMethod.BATA.default_kernel is RobustKernel.CAUCHY
+    assert GlobalPositioningMethod.BATA.default_kernel == CauchyRobustKernel(0.1)
     assert GlobalPositioningMethod.LUD.is_translation_averaging
     assert not GlobalPositioningMethod.JOINT.is_translation_averaging
     assert GlobalPositioningMethod.LUD.residual is DirectionResidual.LUD
@@ -295,8 +295,7 @@ def test_eliminating_points_matches_keeping_them() -> None:
     weights = np.ones(len(rays))
     solver = DirectionSolver(
         DirectionResidual.BATA,
-        RobustKernel.HUBER,
-        0.1,
+        HuberRobustKernel(0.1),
         1e-5,
         200,
         1e-12,

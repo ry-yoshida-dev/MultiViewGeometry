@@ -8,7 +8,7 @@ from array_type import BoolArray, Float64Array
 
 from ..linear_algebra import LinearAlgebra
 from ..linear_systems import LinearSystemSolver
-from ..robust_kernel import RobustKernel
+from ..robust import RobustKernel
 from .block_laplacian import BlockLaplacian
 from .direction_graph import DirectionGraph
 from .direction_residual import DirectionResidual
@@ -50,8 +50,6 @@ class DirectionSolver:
         Form of the residuals.
     kernel : RobustKernel
         Robust kernel ρ.
-    kernel_scale : float
-        Width of the kernel.
     scale_lower_bound : float
         Smallest scale; steps are projected onto the bound.
     max_iterations : int
@@ -66,7 +64,6 @@ class DirectionSolver:
 
     residual: DirectionResidual
     kernel: RobustKernel
-    kernel_scale: float
     scale_lower_bound: float
     max_iterations: int
     function_tolerance: float
@@ -175,9 +172,7 @@ class DirectionSolver:
         differences = positions[graph.targets] - positions[graph.sources]
         residuals = self.residual.residuals(graph.directions, differences, scales)
         squared = LinearAlgebra.dot(residuals, residuals)
-        return 0.5 * float(
-            np.sum(graph.weights * self.kernel.costs(squared, self.kernel_scale))
-        )
+        return 0.5 * float(np.sum(graph.weights * self.kernel.costs(squared)))
 
     def _step(
         self,
@@ -195,7 +190,7 @@ class DirectionSolver:
         differences = positions[targets] - positions[sources]
         residuals = self.residual.residuals(graph.directions, differences, scales)
         squared = LinearAlgebra.dot(residuals, residuals)
-        weights = graph.weights * self.kernel.weights(squared, self.kernel_scale)
+        weights = graph.weights * self.kernel.weights(squared)
         scale_jacobians = self.residual.scale_jacobians(graph.directions, differences)
         factors = self.residual.position_factors(scales)
         # Normal equations per measurement: scale block h, its coupling c with x_b

@@ -28,7 +28,7 @@ Each choice of algorithm is one enum, with its trade-offs in the member docstrin
 | `RotationInitializationMethod` | `CHORDAL` (least squares over all measurements), `SPANNING_TREE` (GLOMAP's start) | `GlobalRotationAverager` |
 | `GlobalPositioningMethod` | `JOINT` (GLOMAP; cameras and points together), `BATA` (Zhuang et al., 2018), `LUD` (Özyeşil and Singer, 2015) | `GlobalPositioningMethod.build` |
 | `PositionInitializationMethod` | `LINEAR` (ShapeFit objective by reweighted linear solves), `RANDOM` (GLOMAP's start) | `GlobalPositioningParameters` |
-| `RobustKernel` | `SQUARED`, `HUBER`, `SOFT_L1`, `CAUCHY`, `GEMAN_MCCLURE` | `RotationAveragingParameters`, `GlobalPositioningParameters` |
+| `RobustKernelMethod` | `SQUARED`, `HUBER`, `SOFT_L1`, `CAUCHY`, `GEMAN_MCCLURE`, `HALF_NORM` (smooth ℓ½) | `RobustKernelMethod.build`, for the `kernel` of the averaging and positioning parameters |
 | `LinearSystemMethod` | `AUTOMATIC` (dense or sparse by the predicted fill-in), `DENSE_CHOLESKY`, `SPARSE_LU`, `CONJUGATE_GRADIENT` (block-Jacobi preconditioned) | `LinearSystemMethod.build`, for the `linear_solver` of the averaging and positioning parameters |
 | `DerivativeMethod` | `ANALYTIC`, `CENTRAL_DIFFERENCE` (to verify a model's Jacobians) | `WeightedRefinement` |
 

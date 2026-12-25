@@ -4,7 +4,7 @@ import math
 from dataclasses import dataclass, field
 
 from ..linear_systems import AutomaticLinearSystemSolver, LinearSystemSolver
-from ..robust_kernel import RobustKernel
+from ..robust import RobustKernel
 from ..triangulation import TriangulationMethod
 from .initialization_method import PositionInitializationMethod
 
@@ -30,10 +30,8 @@ class GlobalPositioningParameters:
         help joint positioning with tracks of six views and 10% outlier rays;
         with tracks of four views, 0 gave the better start.
     kernel : RobustKernel, optional
-        Robust kernel of the direction residuals. None takes the method's
-        ``default_kernel``.
-    kernel_scale : float, optional
-        Width of the kernel. None takes the method's ``default_kernel_scale``.
+        Robust kernel of the direction residuals, with its width. None takes the
+        method's ``default_kernel``.
     scale_lower_bound : float, optional
         Smallest scale of a direction. None takes the residual's
         ``default_scale_lower_bound``.
@@ -69,7 +67,6 @@ class GlobalPositioningParameters:
     initialization: PositionInitializationMethod = PositionInitializationMethod.LINEAR
     initialization_iterations: int = 10
     kernel: RobustKernel | None = None
-    kernel_scale: float | None = None
     scale_lower_bound: float | None = None
     max_iterations: int = 100
     function_tolerance: float = 1e-5
@@ -85,7 +82,6 @@ class GlobalPositioningParameters:
     def __post_init__(self) -> None:
         """Validate the settings."""
         values: list[tuple[str, float | None]] = [
-            ("kernel_scale", self.kernel_scale),
             ("scale_lower_bound", self.scale_lower_bound),
             ("function_tolerance", self.function_tolerance),
             ("initial_extent", self.initial_extent),

@@ -25,7 +25,7 @@ Ray-based geometry of calibrated cameras: input data, poses, the shared weighted
 | [ray_conditioning.py](ray_conditioning.py) | `RayConditioning`: whitening of rays, the conditioning of linear solvers on the sphere |
 | [ray_angles.py](ray_angles.py) | `RayAngles`: angles in the chord form and smooth differences between rays |
 | [linear_algebra.py](linear_algebra.py) | `LinearAlgebra`: batched small-matrix kernels, closed-form products, tangent bases, and solves with float64 result types |
-| [robust_kernel.py](robust_kernel.py) | `RobustKernel`: squared, Huber, soft L1, Cauchy, and Geman-McClure losses with their weights |
+| [robust/](robust/README.md) | Robust kernels of squared residual norms with their weights |
 | [linear_systems/](linear_systems/README.md) | Dense, sparse, and iterative solvers of sparse positive definite systems |
 | [graph_edges.py](graph_edges.py) | `GraphEdges`: validated node pairs with degrees, connected components, and adjacency |
 | [measurement_weights.py](measurement_weights.py) | `MeasurementWeights`: validation of optional positive weights |

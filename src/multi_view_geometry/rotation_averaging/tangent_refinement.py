@@ -9,7 +9,7 @@ from rotation import ExponentialMap
 
 from ..linear_algebra import LinearAlgebra
 from ..linear_systems import LinearSystemSolver
-from ..robust_kernel import RobustKernel
+from ..robust import RobustKernel, SoftL1RobustKernel
 from .refinement_progress import RefinementProgress
 from .relative_rotations import RelativeRotations
 
@@ -41,9 +41,7 @@ class TangentRefinement:
     irls_iterations : int
         Largest number of steps of the robust stage; 0 skips it.
     kernel : RobustKernel
-        Kernel of the robust stage.
-    kernel_scale : float
-        Width of the robust kernel, a residual angle in radians.
+        Kernel of the robust stage, of residual angles in radians.
     step_tolerance : float
         Mean rotation in radians of a step below which a stage stops.
     is_weighted : bool
@@ -56,7 +54,6 @@ class TangentRefinement:
     l1_scale: float
     irls_iterations: int
     kernel: RobustKernel
-    kernel_scale: float
     step_tolerance: float
     is_weighted: bool
     linear_solver: LinearSystemSolver
@@ -91,12 +88,12 @@ class TangentRefinement:
         positions[free] = np.arange(len(free))
         base = relative.edge_weights if self.is_weighted else np.ones(graph.count)
         stages = (
-            (self.l1_iterations, RobustKernel.SOFT_L1, self.l1_scale),
-            (self.irls_iterations, self.kernel, self.kernel_scale),
+            (self.l1_iterations, SoftL1RobustKernel(self.l1_scale)),
+            (self.irls_iterations, self.kernel),
         )
         steps: list[int] = []
         is_converged = True
-        for iterations, kernel, scale in stages:
+        for iterations, kernel in stages:
             taken = 0
             is_stage_converged = iterations == 0
             for _ in range(iterations):
@@ -105,7 +102,7 @@ class TangentRefinement:
                     dtype=np.float64,
                 )
                 squared = LinearAlgebra.dot(residuals, residuals)
-                weights = base * kernel.weights(squared, scale)
+                weights = base * kernel.weights(squared)
                 deltas = self._step(relative.pairs, positions, weights, residuals)
                 update = np.zeros((relative.camera_count, 3))
                 update[free] = deltas

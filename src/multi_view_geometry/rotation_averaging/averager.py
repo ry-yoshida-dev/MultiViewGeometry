@@ -55,7 +55,6 @@ class GlobalRotationAverager:
             l1_scale=parameters.l1_scale,
             irls_iterations=parameters.irls_iterations,
             kernel=parameters.kernel,
-            kernel_scale=parameters.kernel_scale,
             step_tolerance=parameters.step_tolerance,
             is_weighted=parameters.is_weighted,
             linear_solver=parameters.linear_solver,

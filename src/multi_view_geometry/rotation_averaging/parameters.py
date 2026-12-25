@@ -4,7 +4,7 @@ import math
 from dataclasses import dataclass, field
 
 from ..linear_systems import AutomaticLinearSystemSolver, LinearSystemSolver
-from ..robust_kernel import RobustKernel
+from ..robust import GemanMcClureRobustKernel, RobustKernel
 from .initialization_method import RotationInitializationMethod
 
 
@@ -30,10 +30,9 @@ class RotationAveragingParameters:
     irls_iterations : int, default 100
         Largest number of steps of the robust stage; 0 skips it. GLOMAP's
         ``max_num_irls_iterations``.
-    kernel : RobustKernel, default RobustKernel.GEMAN_MCCLURE
-        Kernel of the robust stage. GLOMAP's ``weight_type``.
-    kernel_scale : float, default 5 degrees in radians
-        Width of the robust kernel. GLOMAP's ``irls_loss_parameter_sigma``.
+    kernel : RobustKernel, default GemanMcClureRobustKernel(5 degrees in radians)
+        Kernel of the robust stage, of residual angles in radians. GLOMAP's
+        ``weight_type`` and ``irls_loss_parameter_sigma``.
     step_tolerance : float, default 1e-3
         Mean rotation in radians of a step below which a stage stops. GLOMAP's
         ``l1_step_convergence_threshold`` and ``irls_step_convergence_threshold``.
@@ -54,8 +53,9 @@ class RotationAveragingParameters:
     l1_iterations: int = 5
     l1_scale: float = 1e-4
     irls_iterations: int = 100
-    kernel: RobustKernel = RobustKernel.GEMAN_MCCLURE
-    kernel_scale: float = math.radians(5.0)
+    kernel: RobustKernel = field(
+        default_factory=lambda: GemanMcClureRobustKernel(math.radians(5.0))
+    )
     step_tolerance: float = 1e-3
     is_weighted: bool = False
     linear_solver: LinearSystemSolver = field(
@@ -74,7 +74,6 @@ class RotationAveragingParameters:
                 )
         for name, value in (
             ("l1_scale", self.l1_scale),
-            ("kernel_scale", self.kernel_scale),
             ("step_tolerance", self.step_tolerance),
         ):
             if not (math.isfinite(value) and value > 0.0):

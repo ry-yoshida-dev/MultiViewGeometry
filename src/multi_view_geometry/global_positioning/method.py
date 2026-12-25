@@ -2,7 +2,12 @@ from __future__ import annotations
 
 from enum import Enum
 
-from ..robust_kernel import RobustKernel
+from ..robust import (
+    CauchyRobustKernel,
+    HuberRobustKernel,
+    RobustKernel,
+    SoftL1RobustKernel,
+)
 from .direction_residual import DirectionResidual
 from .direction_solver import DirectionSolver
 from .global_positioner import GlobalPositioner
@@ -84,35 +89,20 @@ class GlobalPositioningMethod(Enum):
         Returns
         -------
         RobustKernel
-            Huber for the joint method (GLOMAP's ``GlobalPositionerOptions``),
-            Cauchy for BATA (the best of the paper's kernels), and soft L1 for LUD.
-        """
-        match self:
-            case GlobalPositioningMethod.JOINT:
-                return RobustKernel.HUBER
-            case GlobalPositioningMethod.BATA:
-                return RobustKernel.CAUCHY
-            case GlobalPositioningMethod.LUD:
-                return RobustKernel.SOFT_L1
-
-    @property
-    def default_kernel_scale(self) -> float:
-        """
-        Return the default width of the robust kernel.
-
-        Returns
-        -------
-        float
-            0.1 for the joint method (GLOMAP's ``thres_loss_function``) and BATA
-            (the paper's Cauchy width α), both residuals of unit directions; 1e-3
+            Huber of width 0.1 for the joint method (GLOMAP's
+            ``GlobalPositionerOptions`` and ``thres_loss_function``), Cauchy of
+            width 0.1 for BATA (the best of the paper's kernels, with its width
+            α), both of residuals of unit directions, and soft L1 of width 1e-3
             for LUD, whose paper asks only for ``δ ≪ 1`` in units of the shortest
             baseline.
         """
         match self:
-            case GlobalPositioningMethod.JOINT | GlobalPositioningMethod.BATA:
-                return 0.1
+            case GlobalPositioningMethod.JOINT:
+                return HuberRobustKernel(0.1)
+            case GlobalPositioningMethod.BATA:
+                return CauchyRobustKernel(0.1)
             case GlobalPositioningMethod.LUD:
-                return 1e-3
+                return SoftL1RobustKernel(1e-3)
 
     def build(
         self, parameters: GlobalPositioningParameters | None = None
@@ -123,7 +113,7 @@ class GlobalPositioningMethod(Enum):
         Parameters
         ----------
         parameters : GlobalPositioningParameters, optional
-            Settings of the positioning; a kernel, width, or scale bound left
+            Settings of the positioning; a kernel or scale bound left
             unset takes this method's default. Defaults to
             ``GlobalPositioningParameters()``.
         """
@@ -132,11 +122,6 @@ class GlobalPositioningMethod(Enum):
         solver = DirectionSolver(
             residual=residual,
             kernel=self.default_kernel if settings.kernel is None else settings.kernel,
-            kernel_scale=(
-                self.default_kernel_scale
-                if settings.kernel_scale is None
-                else settings.kernel_scale
-            ),
             scale_lower_bound=(
                 residual.default_scale_lower_bound
                 if settings.scale_lower_bound is None
