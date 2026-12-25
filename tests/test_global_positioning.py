@@ -8,21 +8,27 @@ import pytest
 from multi_view_geometry import (
     AutomaticLinearSystemSolver,
     CauchyRobustKernel,
-    GlobalPositioningMethod,
+    DirectionResidual,
+    GlobalPositioner,
     GlobalPositioningParameters,
     GlobalPositions,
     HuberRobustKernel,
+    LinearPositionInitializer,
     ObservationRays,
+    PointAndCameraConstraintBuilder,
+    PositioningMeasurements,
+    PositionInitializationMethod,
+    RandomPositionInitializer,
     RelativeDirections,
+    SoftL1RobustKernel,
+    WarmStartPositionInitializer,
 )
 from multi_view_geometry.global_positioning import (
+    BataDirectionResidualFunction,
     DirectionGraph,
-    DirectionResidual,
     DirectionSolver,
     DirectionSpread,
-    JointGlobalPositioner,
     PositionGauge,
-    TranslationAveragingGlobalPositioner,
 )
 
 from .conftest import add_noise, replace_with_outliers, unit
@@ -52,19 +58,36 @@ def _inputs(
     return (observations, RelativeDirections(pairs, directions, len(scene.centers)))
 
 
+Choice = tuple[PositioningMeasurements, DirectionResidual]
+JOINT: Choice = (PositioningMeasurements.POINTS, DirectionResidual.BATA)
+BATA: Choice = (PositioningMeasurements.CAMERAS, DirectionResidual.BATA)
+LUD: Choice = (PositioningMeasurements.CAMERAS, DirectionResidual.LUD)
+CHOICES: list[Choice] = [
+    (measurements, residual)
+    for measurements in PositioningMeasurements
+    for residual in DirectionResidual
+]
+
+
+def _positioner(method: Choice) -> GlobalPositioner:
+    return GlobalPositioner(GlobalPositioningParameters.defaults(*method))
+
+
 def _position(
-    method: GlobalPositioningMethod,
+    method: Choice,
     observations: ObservationRays,
-    directions: RelativeDirections,
-    parameters: GlobalPositioningParameters | None = None,
+    directions: RelativeDirections | None = None,
 ) -> GlobalPositions:
-    return method.build(parameters).position(observations, directions)
+    return _positioner(method).position(observations, directions)
 
 
-@pytest.mark.parametrize("method", list(GlobalPositioningMethod))
-def test_noise_free_scenes_are_recovered_exactly(
-    method: GlobalPositioningMethod,
-) -> None:
+def _no_observations(camera_count: int) -> ObservationRays:
+    empty = np.zeros(0, dtype=np.int64)
+    return ObservationRays(empty, empty, np.zeros((0, 3)), camera_count, 0)
+
+
+@pytest.mark.parametrize("method", CHOICES)
+def test_noise_free_scenes_are_recovered_exactly(method: Choice) -> None:
     generator = np.random.default_rng(0)
     scene = positioning_scene(40, 600, generator)
     result = _position(method, *_inputs(scene, generator))
@@ -78,10 +101,8 @@ def test_noise_free_scenes_are_recovered_exactly(
     assert np.max(similarity_errors(combined, truth)) < 1e-7
 
 
-@pytest.mark.parametrize("method", list(GlobalPositioningMethod))
-def test_the_gauge_centers_and_scales_the_cameras(
-    method: GlobalPositioningMethod,
-) -> None:
+@pytest.mark.parametrize("method", CHOICES)
+def test_the_gauge_centers_and_scales_the_cameras(method: Choice) -> None:
     generator = np.random.default_rng(1)
     scene = positioning_scene(30, 400, generator)
     result = _position(method, *_inputs(scene, generator))
@@ -91,16 +112,14 @@ def test_the_gauge_centers_and_scales_the_cameras(
     )
 
 
-@pytest.mark.parametrize("method", list(GlobalPositioningMethod))
-def test_noisy_scenes_are_positioned_to_the_noise_level(
-    method: GlobalPositioningMethod,
-) -> None:
+@pytest.mark.parametrize("method", CHOICES)
+def test_noisy_scenes_are_positioned_to_the_noise_level(method: Choice) -> None:
     generator = np.random.default_rng(2)
     scene = positioning_scene(60, 1500, generator)
     observations, directions = _inputs(scene, generator, 1.0 / 500.0, 1.0 / 100.0)
     result = _position(method, observations, directions)
     errors = similarity_errors(result.centers, scene.centers)
-    limit = 0.01 if method is GlobalPositioningMethod.JOINT else 0.05
+    limit = 0.05 if method[0] is PositioningMeasurements.CAMERAS else 0.01
     assert np.median(errors) < limit
 
 
@@ -115,36 +134,31 @@ def test_joint_positioning_rejects_outlier_rays() -> None:
         50,
         1500,
     )
-    result = GlobalPositioningMethod.JOINT.build().position(observations)
+    result = GlobalPositioner().position(observations)
     assert np.median(similarity_errors(result.centers, scene.centers)) < 0.01
 
 
-def test_bata_rejects_outlier_directions_better_than_lud() -> None:
+@pytest.mark.parametrize(("method", "limit"), [(BATA, 0.02), (LUD, 0.12)])
+def test_translation_averaging_tolerates_a_fifth_of_outlier_directions(
+    method: Choice, limit: float
+) -> None:
     generator = np.random.default_rng(4)
     scene = positioning_scene(80, 10, generator)
     pairs = scene.pairs(generator, degree=12)
     directions, _ = replace_with_outliers(scene.directions(pairs), 0.2, generator)
     measured = RelativeDirections(pairs, add_noise(directions, 5e-3, generator), 80)
-    errors = {
-        method: np.median(
-            similarity_errors(
-                method.build().position(directions=measured).centers, scene.centers
-            )
-        )
-        for method in (GlobalPositioningMethod.BATA, GlobalPositioningMethod.LUD)
-    }
-    assert errors[GlobalPositioningMethod.BATA] < 0.02
-    assert errors[GlobalPositioningMethod.LUD] > errors[GlobalPositioningMethod.BATA]
+    result = _position(method, _no_observations(80), measured)
+    assert np.median(similarity_errors(result.centers, scene.centers)) < limit
 
 
 def test_collinear_cameras_need_the_points() -> None:
     generator = np.random.default_rng(5)
     scene = positioning_scene(20, 400, generator, is_collinear=True)
     observations, directions = _inputs(scene, generator)
-    joint = _position(GlobalPositioningMethod.JOINT, observations, directions)
+    joint = _position(JOINT, observations, directions)
     assert np.all(joint.is_camera_determined)
     assert np.max(similarity_errors(joint.centers, scene.centers)) < 1e-8
-    for method in (GlobalPositioningMethod.BATA, GlobalPositioningMethod.LUD):
+    for method in (BATA, LUD):
         averaged = _position(method, observations, directions)
         assert not np.any(averaged.is_camera_determined)
 
@@ -157,7 +171,7 @@ def test_disconnected_groups_are_separate_components() -> None:
     point_indices = np.concatenate([first.point_indices, second.point_indices + 200])
     rays = np.concatenate([first.rays, second.rays])
     observations = ObservationRays(camera_indices, point_indices, rays, 23, 350)
-    result = GlobalPositioningMethod.JOINT.build().position(observations)
+    result = GlobalPositioner().position(observations)
     np.testing.assert_array_equal(
         result.camera_component_indices, [0] * 12 + [1] * 10 + [-1]
     )
@@ -169,8 +183,8 @@ def test_disconnected_groups_are_separate_components() -> None:
         assert np.max(similarity_errors(centers, scene.centers)) < 1e-8
 
 
-@pytest.mark.parametrize("method", list(GlobalPositioningMethod))
-def test_short_tracks_are_not_positioned(method: GlobalPositioningMethod) -> None:
+@pytest.mark.parametrize("method", CHOICES)
+def test_short_tracks_are_not_positioned(method: Choice) -> None:
     generator = np.random.default_rng(7)
     scene = positioning_scene(20, 300, generator)
     keep = (scene.point_indices >= 10) | (np.arange(len(scene.point_indices)) % 4 < 2)
@@ -189,8 +203,10 @@ def test_translation_averaging_without_observations_positions_cameras_only() -> 
     generator = np.random.default_rng(8)
     scene = positioning_scene(25, 10, generator)
     pairs = scene.pairs(generator)
-    result = GlobalPositioningMethod.BATA.build().position(
-        directions=RelativeDirections(pairs, scene.directions(pairs), 25)
+    result = _position(
+        BATA,
+        _no_observations(25),
+        RelativeDirections(pairs, scene.directions(pairs), 25),
     )
     assert result.points.shape == (0, 3)
     assert np.max(similarity_errors(result.centers, scene.centers)) < 1e-8
@@ -198,17 +214,17 @@ def test_translation_averaging_without_observations_positions_cameras_only() -> 
 
 def test_one_direction_positions_two_cameras_without_determining_them() -> None:
     directions = RelativeDirections(np.array([[0, 1]]), np.array([[1.0, 0.0, 0.0]]), 3)
-    for method in (GlobalPositioningMethod.BATA, GlobalPositioningMethod.LUD):
-        result = method.build().position(directions=directions)
+    for method in (BATA, LUD):
+        result = _position(method, _no_observations(3), directions)
         np.testing.assert_allclose(
             result.centers[:2], [[-1.0, 0.0, 0.0], [1.0, 0.0, 0.0]], atol=1e-9
         )
         assert np.all(np.isnan(result.centers[2:]))
         assert not np.any(result.is_camera_determined)
-    empty = GlobalPositioningMethod.BATA.build().position(
-        directions=RelativeDirections(
-            np.zeros((0, 2), dtype=np.int64), np.zeros((0, 3)), 2
-        )
+    empty = _position(
+        BATA,
+        _no_observations(2),
+        RelativeDirections(np.zeros((0, 2), dtype=np.int64), np.zeros((0, 3)), 2),
     )
     assert np.all(np.isnan(empty.centers))
 
@@ -218,14 +234,15 @@ def test_missing_or_mismatched_inputs_are_rejected() -> None:
     observations = ObservationRays(
         np.array([0, 1]), np.array([0, 0]), np.array([[0, 0, 1.0], [0, 0, 1.0]]), 3, 1
     )
-    with pytest.raises(ValueError, match="observation rays"):
-        _ = GlobalPositioningMethod.JOINT.build().position(directions=directions)
-    with pytest.raises(ValueError, match="relative directions"):
-        _ = GlobalPositioningMethod.LUD.build().position(observations)
-    with pytest.raises(ValueError, match="camera counts"):
-        _ = GlobalPositioningMethod.BATA.build().position(observations, directions)
-    with pytest.raises(ValueError, match="camera counts"):
-        _ = GlobalPositioningMethod.JOINT.build().position(observations, directions)
+    for method in (
+        LUD,
+        (PositioningMeasurements.POINTS_AND_CAMERAS, DirectionResidual.BATA),
+    ):
+        with pytest.raises(ValueError, match="relative directions"):
+            _ = _position(method, observations)
+    for method in (BATA, JOINT):
+        with pytest.raises(ValueError, match="camera counts"):
+            _ = _position(method, observations, directions)
 
 
 def test_invalid_observations_are_rejected() -> None:
@@ -255,35 +272,79 @@ def test_invalid_observations_are_rejected() -> None:
     [
         functools.partial(GlobalPositioningParameters, scale_lower_bound=-1.0),
         functools.partial(GlobalPositioningParameters, function_tolerance=math.nan),
-        functools.partial(GlobalPositioningParameters, initial_extent=0.0),
         functools.partial(GlobalPositioningParameters, max_iterations=-1),
-        functools.partial(GlobalPositioningParameters, initialization_iterations=-1),
         functools.partial(GlobalPositioningParameters, minimum_track_length=1),
         functools.partial(GlobalPositioningParameters, minimum_spread_angle=0.0),
+        functools.partial(LinearPositionInitializer, iterations=-1),
+        functools.partial(RandomPositionInitializer, extent=0.0),
+        functools.partial(PointAndCameraConstraintBuilder, balance=0.0),
+        functools.partial(WarmStartPositionInitializer, np.zeros((2, 2))),
+        functools.partial(WarmStartPositionInitializer, np.full((2, 3), np.nan)),
     ],
 )
-def test_invalid_parameters_are_rejected(
-    create: Callable[[], GlobalPositioningParameters],
-) -> None:
+def test_invalid_parameters_are_rejected(create: Callable[[], object]) -> None:
     with pytest.raises(ValueError, match="Invalid"):
         _ = create()
 
 
-def test_unset_settings_take_the_method_defaults() -> None:
-    joint = GlobalPositioningMethod.JOINT.build()
-    lud = GlobalPositioningMethod.LUD.build(
-        GlobalPositioningParameters(kernel=HuberRobustKernel(0.5))
+def test_defaults_follow_the_published_settings() -> None:
+    joint = GlobalPositioningParameters()
+    assert joint.kernel == HuberRobustKernel(0.1)
+    assert joint.scale_lower_bound == 1e-5
+    assert joint.residual is DirectionResidual.BATA
+    assert GlobalPositioningParameters.defaults(*BATA).kernel == CauchyRobustKernel(0.1)
+    lud = GlobalPositioningParameters.defaults(*LUD)
+    assert lud.kernel == SoftL1RobustKernel(1e-3)
+    assert lud.scale_lower_bound == 1.0
+    assert isinstance(
+        GlobalPositioningParameters.defaults(
+            PositioningMeasurements.POINTS_AND_CAMERAS, DirectionResidual.BATA
+        ).constraints,
+        PointAndCameraConstraintBuilder,
     )
-    assert isinstance(joint, JointGlobalPositioner)
-    assert isinstance(lud, TranslationAveragingGlobalPositioner)
-    assert joint.solver.kernel == HuberRobustKernel(0.1)
-    assert joint.solver.scale_lower_bound == 1e-5
-    assert lud.solver.kernel == HuberRobustKernel(0.5)
-    assert lud.solver.scale_lower_bound == 1.0
-    assert GlobalPositioningMethod.BATA.default_kernel == CauchyRobustKernel(0.1)
-    assert GlobalPositioningMethod.LUD.is_translation_averaging
-    assert not GlobalPositioningMethod.JOINT.is_translation_averaging
-    assert GlobalPositioningMethod.LUD.residual is DirectionResidual.LUD
+    assert PositionInitializationMethod.RANDOM.build() == RandomPositionInitializer()
+
+
+@pytest.mark.parametrize("is_balanced", [True, False])
+def test_points_and_cameras_are_balanced_as_in_glomap(is_balanced: bool) -> None:
+    generator = np.random.default_rng(12)
+    scene = positioning_scene(20, 300, generator)
+    observations, directions = _inputs(scene, generator)
+    constraints = PointAndCameraConstraintBuilder(
+        is_balanced=is_balanced, balance=2.0
+    ).build(observations, directions, 3)
+    graph = constraints.graph
+    is_direction = constraints.direction_edges
+    np.testing.assert_array_equal(is_direction, np.arange(directions.count))
+    point_weights = graph.weights[constraints.observation_edges]
+    expected = 2.0 * directions.count / 300 if is_balanced else 1.0
+    np.testing.assert_allclose(point_weights, expected)
+    result = GlobalPositioner(
+        GlobalPositioningParameters(
+            constraints=PointAndCameraConstraintBuilder(is_balanced=is_balanced)
+        )
+    ).position(observations, directions)
+    assert np.max(similarity_errors(result.centers, scene.centers)) < 1e-8
+
+
+def test_a_warm_start_at_the_solution_stays_there() -> None:
+    generator = np.random.default_rng(14)
+    scene = positioning_scene(30, 400, generator)
+    observations, _ = _inputs(scene, generator, 1e-3)
+    reference = GlobalPositioner().position(observations)
+    warm = GlobalPositioner(
+        GlobalPositioningParameters(
+            initializer=WarmStartPositionInitializer(reference.centers)
+        )
+    ).position(observations)
+    assert warm.iterations <= 3
+    np.testing.assert_allclose(warm.centers, reference.centers, atol=1e-4)
+    with pytest.raises(ValueError, match="rows"):
+        _ = GlobalPositioner(
+            GlobalPositioningParameters(
+                initializer=WarmStartPositionInitializer(reference.centers[:5])
+            )
+        ).position(observations)
 
 
 def test_eliminating_points_matches_keeping_them() -> None:
@@ -294,7 +355,7 @@ def test_eliminating_points_matches_keeping_them() -> None:
     targets = len(scene.centers) + scene.point_indices
     weights = np.ones(len(rays))
     solver = DirectionSolver(
-        DirectionResidual.BATA,
+        BataDirectionResidualFunction(),
         HuberRobustKernel(0.1),
         1e-5,
         200,
@@ -325,8 +386,11 @@ def test_optimal_scales_minimize_each_residual() -> None:
     generator = np.random.default_rng(10)
     directions = unit(generator.normal(size=(50, 3)))
     differences = generator.normal(size=(50, 3))
-    for residual in DirectionResidual:
-        bound = residual.default_scale_lower_bound
+    for choice in DirectionResidual:
+        residual = choice.build()
+        bound = GlobalPositioningParameters.defaults(
+            PositioningMeasurements.CAMERAS, choice
+        ).scale_lower_bound
         scales = residual.optimal_scales(directions, differences, bound)
         norms = np.linalg.norm(
             residual.residuals(directions, differences, scales), axis=1
@@ -358,3 +422,20 @@ def test_gauge_leaves_coincident_cameras_unscaled() -> None:
     )
     np.testing.assert_allclose(moved_centers, 0.0)
     np.testing.assert_allclose(moved_points, [[1.0, 0.0, 0.0]])
+
+
+def test_the_linear_start_keeps_the_constraint_of_the_measurement_weights() -> None:
+    generator = np.random.default_rng(15)
+    scene = positioning_scene(30, 10, generator)
+    pairs = scene.pairs(generator, degree=8)
+    directions, _ = replace_with_outliers(scene.directions(pairs), 0.2, generator)
+    weights = generator.uniform(0.5, 2.0, len(pairs))
+    graph = DirectionGraph(30, 30, pairs[:, 0], pairs[:, 1], directions, weights)
+    residual = BataDirectionResidualFunction()
+    for iterations in (0, 5):
+        positions, _ = LinearPositionInitializer(iterations=iterations).initialize(
+            graph, residual, 1e-5
+        )
+        differences = positions[pairs[:, 1]] - positions[pairs[:, 0]]
+        depth = float(np.sum(weights * np.sum(directions * differences, axis=1)))
+        assert math.isclose(depth, float(np.sum(weights)), rel_tol=1e-9)

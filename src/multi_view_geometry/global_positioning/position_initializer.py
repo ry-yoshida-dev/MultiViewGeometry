@@ -5,7 +5,7 @@ from abc import ABC, abstractmethod
 from array_type import Float64Array
 
 from .direction_graph import DirectionGraph
-from .direction_residual import DirectionResidual
+from .direction_residual_function import DirectionResidualFunction
 
 
 class PositionInitializer(ABC):
@@ -15,7 +15,7 @@ class PositionInitializer(ABC):
     def initialize(
         self,
         graph: DirectionGraph,
-        residual: DirectionResidual,
+        residual: DirectionResidualFunction,
         scale_lower_bound: float,
     ) -> tuple[Float64Array, Float64Array]:
         """
@@ -25,7 +25,7 @@ class PositionInitializer(ABC):
         ----------
         graph : DirectionGraph
             The measurements.
-        residual : DirectionResidual
+        residual : DirectionResidualFunction
             Form of the residuals the solver minimizes.
         scale_lower_bound : float
             Smallest scale.

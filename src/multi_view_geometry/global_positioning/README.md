@@ -2,21 +2,25 @@
 
 ## Overview
 
-Camera centers and points from rotated rays, without relative scales: GLOMAP's joint positioning of cameras and points (Pan et al., 2024), or translation averaging of relative directions by BATA (Zhuang et al., 2018) or LUD (Özyeşil and Singer, 2015) followed by triangulation.
+Camera centers and points from rotated rays, without relative scales: GLOMAP's joint positioning of cameras and points (Pan et al., 2024), translation averaging of relative directions followed by triangulation, or both, with the residuals of BATA (Zhuang et al., 2018) or LUD (Özyeşil and Singer, 2015).
 
 ## Components
 
 | Component | Description |
 |---|---|
-| [method.py](method.py) | `GlobalPositioningMethod`: joint, BATA, or LUD, with their residuals, default kernels, and trade-offs |
-| [parameters.py](parameters.py) | `GlobalPositioningParameters`: start, kernel, iteration limits, track and spread thresholds, and solvers, with the sources of their defaults |
-| [global_positioner.py](global_positioner.py) | `GlobalPositioner`: interface of the methods |
-| [global_positioners/](global_positioners/README.md) | The methods |
+| [global_positioner.py](global_positioner.py) | `GlobalPositioner`: constraints, start, solve, triangulation of the points left out, and the result |
+| [parameters.py](parameters.py) | `GlobalPositioningParameters`: constraints, residual, kernel, start, iteration limits, thresholds, and solver, with the sources of their defaults and the published settings per choice |
+| [positioning_measurements.py](positioning_measurements.py) | `PositioningMeasurements`: points, cameras, or both, with their trade-offs |
+| [constraint_builder.py](constraint_builder.py) | `ConstraintBuilder`: interface of the measurement selections |
+| [constraint_builders/](constraint_builders/README.md) | The selections |
+| [constraint_graph.py](constraint_graph.py) | `ConstraintGraph`: the direction graph with where each observation, point, and direction went |
 | [observation_rays.py](observation_rays.py) | `ObservationRays`: world-frame rays from cameras to points |
 | [relative_directions.py](relative_directions.py) | `RelativeDirections`: world-frame directions between camera centers |
 | [result.py](result.py) | `GlobalPositions`: centers, points, which of them are determined, components, and convergence |
-| [direction_graph.py](direction_graph.py) | `DirectionGraph`: unit directions between nodes, some of them eliminated in each solve |
-| [direction_residual.py](direction_residual.py) | `DirectionResidual`: the BATA and LUD forms of a direction residual |
+| [direction_graph.py](direction_graph.py) | `DirectionGraph`: unit directions between nodes, some of them eliminated in each solve, with their incidence |
+| [direction_residual.py](direction_residual.py) | `DirectionResidual`: choice of the BATA or LUD residual |
+| [direction_residual_function.py](direction_residual_function.py) | `DirectionResidualFunction`: interface of the residual forms |
+| [direction_residual_functions/](direction_residual_functions/README.md) | The BATA and LUD residuals |
 | [direction_solver.py](direction_solver.py) | `DirectionSolver`: robust Levenberg-Marquardt over positions and scales |
 | [direction_solution.py](direction_solution.py) | `DirectionSolution`: positions, scales, cost, and convergence |
 | [block_laplacian.py](block_laplacian.py) | `BlockLaplacian`: solves with a Laplacian of 3x3 blocks, the eliminated nodes removed first |

@@ -11,7 +11,7 @@ from ..linear_systems import LinearSystemSolver
 from ..robust import RobustKernel
 from .block_laplacian import BlockLaplacian
 from .direction_graph import DirectionGraph
-from .direction_residual import DirectionResidual
+from .direction_residual_function import DirectionResidualFunction
 from .direction_solution import DirectionSolution
 
 INITIAL_TRUST_RADIUS = 1e4
@@ -46,7 +46,7 @@ class DirectionSolver:
 
     Parameters
     ----------
-    residual : DirectionResidual
+    residual : DirectionResidualFunction
         Form of the residuals.
     kernel : RobustKernel
         Robust kernel ρ.
@@ -62,7 +62,7 @@ class DirectionSolver:
         did not reach it.
     """
 
-    residual: DirectionResidual
+    residual: DirectionResidualFunction
     kernel: RobustKernel
     scale_lower_bound: float
     max_iterations: int

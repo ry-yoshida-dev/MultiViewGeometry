@@ -7,11 +7,9 @@ from array_type import BoolArray, Float64Array, IntegerArray
 
 from ..triangulation import TriangulationAngles
 from .direction_graph import DirectionGraph
-from .direction_solution import DirectionSolution
 from .direction_spread import DirectionSpread
 from .observation_rays import ObservationRays
 from .position_gauge import PositionGauge
-from .result import GlobalPositions
 
 
 @dataclass(frozen=True)
@@ -95,31 +93,31 @@ class PositionsAssembler:
         components[indices] = camera_components[cameras]
         return components
 
-    def assemble(
-        self,
+    @staticmethod
+    def gauge(
         centers: Float64Array,
         points: Float64Array,
-        is_camera_determined: BoolArray,
-        is_point_determined: BoolArray,
         camera_components: IntegerArray,
         point_components: IntegerArray,
-        solution: DirectionSolution,
-    ) -> GlobalPositions:
-        """Return the positions in the gauge of their positioned cameras."""
-        gauged_centers, gauged_points = PositionGauge.normalized(
+    ) -> tuple[Float64Array, Float64Array]:
+        """
+        Return the positions in the gauge of their positioned cameras.
+
+        Parameters
+        ----------
+        centers : Float64Array
+            Solved centers with shape (N, 3).
+        points : Float64Array
+            Solved points with shape (P, 3).
+        camera_components : IntegerArray
+            Component of each camera, -1 for none, (N,).
+        point_components : IntegerArray
+            Component of each point, -1 for none, (P,).
+        """
+        return PositionGauge.normalized(
             centers,
             points,
             camera_components,
             point_components,
             np.all(np.isfinite(centers), axis=1),
-        )
-        return GlobalPositions(
-            centers=gauged_centers,
-            points=gauged_points,
-            is_camera_determined=is_camera_determined,
-            is_point_determined=is_point_determined,
-            camera_component_indices=camera_components,
-            cost=solution.cost,
-            iterations=solution.iterations,
-            is_converged=solution.is_converged,
         )

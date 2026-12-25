@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from functools import cached_property
 
 import numpy as np
+import scipy.sparse as sparse
 from array_type import BoolArray, Float64Array, IntegerArray
 
 from ..graph_edges import GraphEdges
@@ -82,6 +83,47 @@ class DirectionGraph:
         """Return the measurements as undirected edges between the nodes, built once."""
         return GraphEdges(
             np.stack([self.sources, self.targets], axis=1), self.node_count
+        )
+
+    @cached_property
+    def incidence(self) -> sparse.csr_array:
+        """
+        Return the signed incidence of the nodes and measurements, (node_count, E).
+
+        Column e has +1 at the target and −1 at the source of measurement e, so
+        that ``incidence @ values`` sums per node the values of the measurements
+        ending there minus those starting there. Built once.
+        """
+        count = self.count
+        return sparse.csr_array(
+            (
+                np.concatenate([np.ones(count), -np.ones(count)]),
+                (
+                    np.concatenate([self.targets, self.sources]),
+                    np.concatenate([np.arange(count), np.arange(count)]),
+                ),
+            ),
+            shape=(self.node_count, count),
+        )
+
+    def scatter(self, values: Float64Array) -> Float64Array:
+        """
+        Return per node the values of the measurements ending there minus those starting there.
+
+        Parameters
+        ----------
+        values : Float64Array
+            Values of the measurements with shape (E, ...).
+
+        Returns
+        -------
+        Float64Array
+            Sums with shape (node_count, ...).
+        """
+        width = int(np.prod(values.shape[1:]))
+        flat = values.reshape(self.count, width)
+        return np.asarray(self.incidence @ flat, dtype=np.float64).reshape(
+            (self.node_count, *values.shape[1:])
         )
 
     @property

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 from typing import override
 
@@ -7,7 +8,7 @@ import numpy as np
 from array_type import Float64Array
 
 from ..direction_graph import DirectionGraph
-from ..direction_residual import DirectionResidual
+from ..direction_residual_function import DirectionResidualFunction
 from ..position_initializer import PositionInitializer
 
 
@@ -21,20 +22,32 @@ class RandomPositionInitializer(PositionInitializer):
 
     Parameters
     ----------
-    extent : float
-        Half-width of the cube.
-    seed : int
-        Seed of the draw.
+    extent : float, default 100
+        Half-width of the cube. GLOMAP's ``100 * RandVector3d(-1, 1)``.
+    seed : int, default 1
+        Seed of the draw. GLOMAP's ``seed``.
+
+    Raises
+    ------
+    ValueError
+        If the extent is not positive and finite.
     """
 
-    extent: float
-    seed: int
+    extent: float = 100.0
+    seed: int = 1
+
+    def __post_init__(self) -> None:
+        """Validate the settings."""
+        if not (math.isfinite(self.extent) and self.extent > 0.0):
+            raise ValueError(
+                f"Invalid extent: must be positive and finite, got {self.extent}."
+            )
 
     @override
     def initialize(
         self,
         graph: DirectionGraph,
-        residual: DirectionResidual,
+        residual: DirectionResidualFunction,
         scale_lower_bound: float,
     ) -> tuple[Float64Array, Float64Array]:
         generator = np.random.default_rng(self.seed)
