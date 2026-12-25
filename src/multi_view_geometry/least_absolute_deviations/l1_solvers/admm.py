@@ -26,8 +26,10 @@ class AdmmL1Solver(L1Solver):
     and dual residual norms meet Boyd et al.'s absolute and relative
     tolerances. GLOMAP allows the first linearization 10 iterations and doubles
     the limit with each later one up to 100
-    (glomap/estimators/global_rotation_averaging.cc, ``SolveL1Regression``);
-    the other defaults are COLMAP's.
+    (glomap/estimators/global_rotation_averaging.cc, ``SolveL1Regression``),
+    which takes effect because COLMAP's solver keeps a reference to the options
+    (``const Options& options_`` in colmap/optim/least_absolute_deviations.h)
+    rather than a copy; the other defaults are COLMAP's.
 
     Warm starts and residual balancing, both optional, did not help rotation
     averaging: on 2000 cameras of degree 12
