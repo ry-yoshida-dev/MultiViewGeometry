@@ -51,6 +51,19 @@ class ObservationRays:
     point_count: int
     weights: Float64Array | None = None
 
+    @classmethod
+    def empty(cls, camera_count: int) -> ObservationRays:
+        """
+        Return no observations of the cameras, for positioning by directions alone.
+
+        Parameters
+        ----------
+        camera_count : int
+            Number of cameras N.
+        """
+        indices = np.zeros(0, dtype=np.int64)
+        return cls(indices, indices, np.zeros((0, 3)), camera_count, 0)
+
     def __post_init__(self) -> None:
         """Validate the observations and store read-only copies."""
         for name, count in (

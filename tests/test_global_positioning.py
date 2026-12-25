@@ -86,11 +86,6 @@ def _position(
     return _positioner(method).position(observations, directions)
 
 
-def _no_observations(camera_count: int) -> ObservationRays:
-    empty = np.zeros(0, dtype=np.int64)
-    return ObservationRays(empty, empty, np.zeros((0, 3)), camera_count, 0)
-
-
 @pytest.mark.parametrize("method", CHOICES)
 def test_noise_free_scenes_are_recovered_exactly(method: Choice) -> None:
     generator = np.random.default_rng(0)
@@ -152,7 +147,7 @@ def test_translation_averaging_tolerates_a_fifth_of_outlier_directions(
     pairs = scene.pairs(generator, degree=12)
     directions, _ = replace_with_outliers(scene.directions(pairs), 0.2, generator)
     measured = RelativeDirections(pairs, add_noise(directions, 5e-3, generator), 80)
-    result = _position(method, _no_observations(80), measured)
+    result = _position(method, ObservationRays.empty(80), measured)
     assert np.median(similarity_errors(result.centers, scene.centers)) < limit
 
 
@@ -210,7 +205,7 @@ def test_translation_averaging_without_observations_positions_cameras_only() -> 
     pairs = scene.pairs(generator)
     result = _position(
         BATA,
-        _no_observations(25),
+        ObservationRays.empty(25),
         RelativeDirections(pairs, scene.directions(pairs), 25),
     )
     assert result.points.shape == (0, 3)
@@ -220,7 +215,7 @@ def test_translation_averaging_without_observations_positions_cameras_only() -> 
 def test_one_direction_positions_two_cameras_without_determining_them() -> None:
     directions = RelativeDirections(np.array([[0, 1]]), np.array([[1.0, 0.0, 0.0]]), 3)
     for method in (BATA, LUD):
-        result = _position(method, _no_observations(3), directions)
+        result = _position(method, ObservationRays.empty(3), directions)
         np.testing.assert_allclose(
             result.centers[:2], [[-1.0, 0.0, 0.0], [1.0, 0.0, 0.0]], atol=1e-9
         )
@@ -228,7 +223,7 @@ def test_one_direction_positions_two_cameras_without_determining_them() -> None:
         assert not np.any(result.is_camera_determined)
     empty = _position(
         BATA,
-        _no_observations(2),
+        ObservationRays.empty(2),
         RelativeDirections(np.zeros((0, 2), dtype=np.int64), np.zeros((0, 3)), 2),
     )
     assert np.all(np.isnan(empty.centers))
@@ -324,7 +319,7 @@ def test_lud_ends_at_the_same_minimum_from_either_start() -> None:
     base = GlobalPositioningParameters.defaults(*LUD, is_exact=True)
     results = [
         GlobalPositioner(dataclasses.replace(base, initializer=start)).position(
-            _no_observations(150), measured
+            ObservationRays.empty(150), measured
         )
         for start in (LinearPositionInitializer(), RandomPositionInitializer())
     ]
@@ -670,7 +665,7 @@ def test_blocks_joined_by_one_direction_are_separate_rigid_components(
     method: Choice,
 ) -> None:
     centers, directions = _two_blocks(1)
-    result = _position(method, _no_observations(20), directions)
+    result = _position(method, ObservationRays.empty(20), directions)
     assert result.is_rigidity_checked
     np.testing.assert_array_equal(result.camera_component_indices, [0] * 10 + [1] * 10)
     assert np.all(result.is_camera_determined)
@@ -678,7 +673,7 @@ def test_blocks_joined_by_one_direction_are_separate_rigid_components(
         assert (
             np.max(similarity_errors(result.centers[members], centers[members])) < 1e-8
         )
-    joined = _position(method, _no_observations(20), _two_blocks(2)[1])
+    joined = _position(method, ObservationRays.empty(20), _two_blocks(2)[1])
     np.testing.assert_array_equal(joined.camera_component_indices, [0] * 20)
     assert np.max(similarity_errors(joined.centers, centers)) < 1e-3
 
@@ -864,6 +859,11 @@ def test_points_with_nearly_parallel_rays_are_left_out_of_rigidity() -> None:
         np.ones(int(np.sum(point_nodes >= 330))),
     )
     np.testing.assert_array_equal(_rigid_labels(only_far, positions), -1)
+
+
+def test_empty_observations_leave_the_cameras_to_the_directions() -> None:
+    empty = ObservationRays.empty(4)
+    assert (empty.camera_count, empty.point_count, len(empty.rays)) == (4, 0, 0)
 
 
 def test_rejection_keeps_points_from_escaping_along_outlier_rays() -> None:
