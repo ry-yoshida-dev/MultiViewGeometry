@@ -127,6 +127,22 @@ def test_large_graphs_with_two_fifths_of_outliers_are_averaged(
     assert np.sum(is_failed & (inliers > outliers)) <= 0.2 * np.sum(is_failed) + 2
 
 
+def test_the_l1_cost_decreases_with_every_linearization() -> None:
+    _, relative, _ = _scene(500, 2.0 * ONE_DEGREE, 0.4, degree=12, seed=5)
+    result = GlobalRotationAverager(
+        RotationAveragingParameters(l1_cost_tolerance=1e-12, irls_iterations=0)
+    ).average(relative)
+    costs = result.l1_costs
+    assert len(costs) == result.l1_iterations + 1
+    assert np.all(np.diff(costs) < 0.0)
+    stopped = GlobalRotationAverager(
+        RotationAveragingParameters(l1_cost_tolerance=0.05, irls_iterations=0)
+    ).average(relative)
+    assert stopped.is_converged
+    assert stopped.l1_iterations < result.l1_iterations
+    assert costs[-1] < stopped.l1_costs[-1]
+
+
 def test_a_second_averaging_without_the_flagged_measurements_keeps_the_inliers() -> (
     None
 ):
@@ -275,6 +291,7 @@ def test_invalid_measurements_are_rejected() -> None:
         functools.partial(RotationAveragingParameters, irls_iterations=-1),
         functools.partial(RotationAveragingParameters, l1_step_tolerance=math.inf),
         functools.partial(RotationAveragingParameters, irls_step_tolerance=-1.0),
+        functools.partial(RotationAveragingParameters, l1_cost_tolerance=0.0),
     ],
 )
 def test_invalid_parameters_are_rejected(

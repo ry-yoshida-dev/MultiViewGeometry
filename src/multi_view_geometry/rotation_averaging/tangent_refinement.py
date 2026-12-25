@@ -45,6 +45,9 @@ class TangentRefinement:
         Solver of each linearization of the L1 stage.
     l1_step_tolerance : float
         Mean rotation in radians of a step below which the L1 stage stops.
+    l1_cost_tolerance : float
+        Relative decrease of the L1 cost over a linearization below which the
+        L1 stage stops.
     irls_iterations : int
         Largest number of steps of the reweighted stage; 0 skips it.
     kernel : RobustKernel
@@ -61,6 +64,7 @@ class TangentRefinement:
     l1_iterations: int
     l1_solver: L1Solver
     l1_step_tolerance: float
+    l1_cost_tolerance: float
     irls_iterations: int
     kernel: RobustKernel
     irls_step_tolerance: float
@@ -92,26 +96,31 @@ class TangentRefinement:
         is_free[graph.component_roots] = False
         free = np.flatnonzero(is_free)
         if len(free) == 0 or graph.count == 0:
-            return RefinementProgress(estimate, 0, 0, 0, True)
+            return RefinementProgress(estimate, 0, 0, np.zeros(0), 0, True)
         incidence = self._incidence(relative.pairs, is_free)
         base = relative.edge_weights if self.is_weighted else np.ones(graph.count)
         l1_steps = 0
         l1_solver_iterations = 0
+        l1_costs: list[float] = []
         is_l1_converged = self.l1_iterations == 0
         if self.l1_iterations > 0:
             problem = L1Problem(
                 sparse.csr_array(sparse.diags_array(base) @ incidence),
                 self.linear_solver,
             )
+            targets = base[:, np.newaxis] * self._residuals(relative, estimate)
+            l1_costs.append(self._l1_cost(targets))
             for round_index in range(self.l1_iterations):
-                residuals = self._residuals(relative, estimate)
-                solution = self.l1_solver.solve(
-                    problem, base[:, np.newaxis] * residuals, round_index
-                )
+                solution = self.l1_solver.solve(problem, targets, round_index)
                 l1_solver_iterations += solution.iterations
                 l1_steps += 1
-                if self._step(estimate, is_free, solution.values) < (
-                    self.l1_step_tolerance
+                step = self._step(estimate, is_free, solution.values)
+                targets = base[:, np.newaxis] * self._residuals(relative, estimate)
+                l1_costs.append(self._l1_cost(targets))
+                if (
+                    step < self.l1_step_tolerance
+                    or l1_costs[-2] - l1_costs[-1]
+                    <= self.l1_cost_tolerance * l1_costs[-2]
                 ):
                     is_l1_converged = True
                     break
@@ -142,6 +151,7 @@ class TangentRefinement:
             estimate,
             l1_steps,
             l1_solver_iterations,
+            np.array(l1_costs),
             irls_steps,
             is_irls_converged if self.irls_iterations > 0 else is_l1_converged,
         )
@@ -170,6 +180,12 @@ class TangentRefinement:
             ExponentialMap.from_matrices(relative.residual_matrices(rotations)),
             dtype=np.float64,
         )
+
+    @staticmethod
+    def _l1_cost(targets: Float64Array) -> float:
+        # Σ |w φ| over all entries.
+        magnitudes: Float64Array = np.abs(targets)
+        return float(magnitudes.sum())
 
     @staticmethod
     def _step(

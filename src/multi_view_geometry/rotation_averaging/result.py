@@ -30,6 +30,10 @@ class RotationAveragingResult:
         Linearizations of the L1 stage.
     l1_solver_iterations : int
         Iterations of the L1 solver, summed over the linearizations.
+    l1_costs : Float64Array
+        L1 cost ``Σ |w φ|`` over all entries of the residuals before each
+        linearization of the L1 stage and after the last, (l1_iterations + 1,),
+        empty if the stage did not run.
     irls_iterations : int
         Steps of the robust stage.
     is_converged : bool
@@ -42,6 +46,7 @@ class RotationAveragingResult:
     residual_angles: Float64Array
     l1_iterations: int
     l1_solver_iterations: int
+    l1_costs: Float64Array
     irls_iterations: int
     is_converged: bool
 

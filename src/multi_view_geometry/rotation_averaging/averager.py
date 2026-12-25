@@ -59,6 +59,7 @@ class GlobalRotationAverager:
             l1_iterations=parameters.l1_iterations,
             l1_solver=parameters.l1_solver,
             l1_step_tolerance=parameters.l1_step_tolerance,
+            l1_cost_tolerance=parameters.l1_cost_tolerance,
             irls_iterations=parameters.irls_iterations,
             kernel=parameters.kernel,
             irls_step_tolerance=parameters.irls_step_tolerance,
@@ -79,6 +80,7 @@ class GlobalRotationAverager:
             residual_angles=np.asarray(residual_angles, dtype=np.float64),
             l1_iterations=progress.l1_iterations,
             l1_solver_iterations=progress.l1_solver_iterations,
+            l1_costs=progress.l1_costs,
             irls_iterations=progress.irls_iterations,
             is_converged=progress.is_converged,
         )
