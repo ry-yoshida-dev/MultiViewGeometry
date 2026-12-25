@@ -47,7 +47,15 @@ class RigidBodyFinder:
         Smallest angle in radians between two directions at a node, or between
         a direction and the plane of the other two in a quadrilateral, for them
         to fix it: a test of a few nodes whose rounding errors, near 1e-16,
-        are amplified by at most its inverse sine.
+        are amplified by at most its inverse sine. It guards against rounding,
+        not noise: points whose rays spread less than
+        ``minimum_spread_angle`` are left out before the rules, and the
+        cameras are judged by the exact definition. Raising it to that 1
+        degree hands near-collinear structure to the numerical test of the
+        bodies: triangle strips of 2000 cameras, rigid at every lateral
+        offset, then split into 32 components at offsets of 1e-2 and into
+        1959 at 1e-3 and below, in 300 times the time, where the rules keep
+        each strip whole.
 
     Raises
     ------
