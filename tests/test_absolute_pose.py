@@ -3,7 +3,7 @@ import math
 import numpy as np
 import pytest
 from array_type import Float64Array
-from sample_consensus import MagsacEvaluatorConfig, SACRunner
+from sample_consensus import MagsacEvaluatorParameters, SACRunner
 
 from multi_view_geometry import (
     P3PMethod,
@@ -105,7 +105,7 @@ def test_consensus_rejects_outliers(is_planar: bool) -> None:
     result = SACRunner(
         solver=P3PSolver(),
         residual_calculator=ReprojectionAngleResidualCalculator(),
-        evaluator_config=MagsacEvaluatorConfig(threshold=3 * SIGMA),
+        evaluator=MagsacEvaluatorParameters(threshold=3 * SIGMA),
         seed=0,
     ).run(PointRays(observed, points))
     assert errors(result.model.parameters[np.newaxis], rotation, center)[0] < 0.1
@@ -218,7 +218,7 @@ def test_consensus_with_each_method(method: P3PMethod) -> None:
     result = SACRunner(
         solver=P3PSolver(method=method),
         residual_calculator=ReprojectionAngleResidualCalculator(),
-        evaluator_config=MagsacEvaluatorConfig(threshold=3 * SIGMA),
+        evaluator=MagsacEvaluatorParameters(threshold=3 * SIGMA),
         seed=0,
     ).run(PointRays(observed, points))
     assert errors(result.model.parameters[np.newaxis], rotation, center)[0] < 0.1

@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 from array_type import Float64Array
 from rotation import RotationVector
-from sample_consensus import MagsacEvaluatorConfig, SACRunner
+from sample_consensus import MagsacEvaluatorParameters, SACRunner
 
 from multi_view_geometry import (
     HomographyDecomposition,
@@ -339,7 +339,7 @@ def test_consensus_recovers_the_homography_with_outliers(
     result = SACRunner(
         solver=HomographySolver(distance=distance),
         residual_calculator=HomographyResidualCalculator(distance),
-        evaluator_config=MagsacEvaluatorConfig(threshold=threshold),
+        evaluator=MagsacEvaluatorParameters(threshold=threshold),
         seed=0,
     ).run(RayPairs(add_noise(scene.first_rays, SIGMA, generator), second))
     assert matrix_error(result.model.matrix, scene.matrix)[0] < 0.01

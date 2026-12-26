@@ -4,9 +4,12 @@ from dataclasses import dataclass, field
 
 import numpy as np
 from sample_consensus import (
-    ConsensusEvaluator,
-    ConsensusSampling,
+    EvaluatorMethod,
+    EvaluatorParameters,
+    IndexArray,
     SACRunner,
+    Sampler,
+    SamplerMethod,
     TerminationCriterion,
 )
 
@@ -36,7 +39,7 @@ class RobustAlignmentParameters:
 
     Parameters
     ----------
-    evaluator : ConsensusEvaluator, default ConsensusEvaluator.MAGSAC_PLUS_PLUS
+    evaluator : EvaluatorMethod, default EvaluatorMethod.MAGSAC_PLUS_PLUS
         How a candidate transform is scored.
     distance : AlignmentDistance, default AlignmentDistance.MAHALANOBIS
         How far a pair lies from a candidate.
@@ -46,9 +49,9 @@ class RobustAlignmentParameters:
         keep 99.73 % of a 1D Gaussian error but only about 97.1 % of a 3D one,
         since the squared Mahalanobis length of a 3D error follows χ² with three
         degrees of freedom (P(χ²₃ ≤ 9) ≈ 0.971).
-    sampling : ConsensusSampling, default ConsensusSampling.UNIFORM
+    sampling : SamplerMethod, default SamplerMethod.UNIFORM
         Which pairs form the minimal samples; PROSAC draws the pairs of most
-        information first.
+        information first, in the order of :meth:`sampling_order`.
     termination : TerminationCriterion, default confidence 0.9999, 10,000 iterations
         When sampling stops.
     closed_form : ClosedFormSimilarityEstimator, default ClosedFormSimilarityEstimator()
@@ -62,10 +65,10 @@ class RobustAlignmentParameters:
         If ``threshold`` is not positive and finite.
     """
 
-    evaluator: ConsensusEvaluator = ConsensusEvaluator.MAGSAC_PLUS_PLUS
+    evaluator: EvaluatorMethod = EvaluatorMethod.MAGSAC_PLUS_PLUS
     distance: AlignmentDistance = AlignmentDistance.MAHALANOBIS
     threshold: float = 3.0
-    sampling: ConsensusSampling = ConsensusSampling.UNIFORM
+    sampling: SamplerMethod = SamplerMethod.UNIFORM
     termination: TerminationCriterion = field(default_factory=_termination)
     closed_form: ClosedFormSimilarityEstimator = field(
         default_factory=ClosedFormSimilarityEstimator
@@ -80,15 +83,13 @@ class RobustAlignmentParameters:
             )
 
     def build_runner(
-        self, correspondences: PointCorrespondences, constraints: AlignmentConstraints
+        self, constraints: AlignmentConstraints
     ) -> SACRunner[PointCorrespondences, Similarity]:
         """
         Assemble the sample consensus for pairs.
 
         Parameters
         ----------
-        correspondences : PointCorrespondences
-            The pairs; PROSAC samples those with the most information first.
         constraints : AlignmentConstraints
             Which transforms are allowed.
 
@@ -96,14 +97,32 @@ class RobustAlignmentParameters:
         -------
         SACRunner[PointCorrespondences, Similarity]
             The runner; its ``try_run`` returns ``None`` when no sample determines a
-            transform.
+            transform. Pass it :meth:`sampling_order` as ``ordering`` for PROSAC.
         """
-        total_information = LinearAlgebra.einsum("nii->n", correspondences.information)
         return SACRunner(
             solver=SimilaritySolver(constraints, self.closed_form),
             residual_calculator=SimilarityResidualCalculator(self.distance),
-            evaluator_config=self.evaluator.build(self.threshold),
-            sampler=self.sampling.build(np.argsort(-total_information, kind="stable")),
+            evaluator=EvaluatorParameters.build_default(self.evaluator, self.threshold),
+            sampler=Sampler.build_default(self.sampling),
             termination=self.termination,
             seed=self.seed,
         )
+
+    @staticmethod
+    def sampling_order(correspondences: PointCorrespondences) -> IndexArray:
+        """
+        Order the pairs from the most to the least information.
+
+        Parameters
+        ----------
+        correspondences : PointCorrespondences
+            The pairs.
+
+        Returns
+        -------
+        IndexArray
+            Pair indices by decreasing trace of their information, ties kept in input
+            order, (N,); PROSAC samples the first ones first.
+        """
+        total_information = LinearAlgebra.einsum("nii->n", correspondences.information)
+        return np.argsort(-total_information, kind="stable")

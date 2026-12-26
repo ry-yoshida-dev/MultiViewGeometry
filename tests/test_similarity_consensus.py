@@ -1,7 +1,7 @@
 import numpy as np
 import numpy.typing as npt
 import pytest
-from sample_consensus import ConsensusEvaluator, ConsensusSampling, TerminationCriterion
+from sample_consensus import EvaluatorMethod, SamplerMethod, TerminationCriterion
 from scipy import special
 
 from multi_view_geometry import (
@@ -31,12 +31,12 @@ def corrupted(
     return PointCorrespondences(scene.source, target, scene.information), is_outlier
 
 
-@pytest.mark.parametrize("evaluator", list(ConsensusEvaluator))
-def test_robust_alignment_rejects_gross_errors(evaluator: ConsensusEvaluator) -> None:
+@pytest.mark.parametrize("evaluator", list(EvaluatorMethod))
+def test_robust_alignment_rejects_gross_errors(evaluator: EvaluatorMethod) -> None:
     scene = SimilarityScene.generate(
         60, seed=1, horizontal_sigma=0.05, vertical_sigma=0.1
     )
-    ratio = 0.3 if evaluator is ConsensusEvaluator.LMEDS else 0.5
+    ratio = 0.3 if evaluator is EvaluatorMethod.LMEDS else 0.5
     correspondences, is_outlier = corrupted(scene, ratio, seed=2)
     robust = SimilarityAligner(robust=RobustAlignmentParameters(evaluator=evaluator))
     result = robust.align(correspondences)
@@ -59,11 +59,11 @@ def test_euclidean_residual_and_prosac_sampling() -> None:
     parameters = RobustAlignmentParameters(
         distance=AlignmentDistance.EUCLIDEAN,
         threshold=0.3,
-        sampling=ConsensusSampling.PROSAC,
+        sampling=SamplerMethod.PROSAC,
     )
     result = SimilarityAligner(robust=parameters).align(correspondences)
     assert not np.any(result.is_inlier & is_outlier)
-    assert not ConsensusEvaluator.LMEDS.is_threshold_used
+    assert not EvaluatorMethod.LMEDS.is_threshold_used
 
 
 @pytest.mark.parametrize(

@@ -3,7 +3,7 @@ from typing import cast
 import numpy as np
 import pytest
 from array_type import Float64Array
-from sample_consensus import MsacEvaluatorConfig, SACRunner
+from sample_consensus import MsacEvaluatorParameters, SACRunner
 
 from multi_view_geometry import (
     RayTriangulator,
@@ -57,7 +57,7 @@ def test_consensus_rejects_wrong_rays() -> None:
     result = SACRunner(
         solver=TriangulationSolver(),
         residual_calculator=TriangulationResidualCalculator(),
-        evaluator_config=MsacEvaluatorConfig(threshold=3 * SIGMA),
+        evaluator=MsacEvaluatorParameters(threshold=3 * SIGMA),
         seed=0,
     ).run(ViewRays(centers, directions))
     assert np.linalg.norm(result.model - POINT) < 0.2
@@ -300,7 +300,7 @@ def test_consensus_with_each_method(method: TriangulationMethod) -> None:
     result = SACRunner(
         solver=TriangulationSolver(method=method),
         residual_calculator=TriangulationResidualCalculator(),
-        evaluator_config=MsacEvaluatorConfig(threshold=3 * SIGMA),
+        evaluator=MsacEvaluatorParameters(threshold=3 * SIGMA),
         seed=0,
     ).run(ViewRays(centers, directions))
     assert np.linalg.norm(result.model - POINT) < 0.2

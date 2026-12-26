@@ -25,7 +25,7 @@ dependencies = [
     "numpy>=2.2",
     "array-type @ git+https://github.com/ry-yoshida-dev/ArrayType.git",
     "rotation @ git+https://github.com/ry-yoshida-dev/Rotation.git",
-    "sample-consensus @ git+https://github.com/ry-yoshida-dev/SampleConsensus.git",
+    "sample-consensus @ git+https://github.com/ry-yoshida-dev/SampleConsensus.git@e5fb32c4a041ca57e47dc8b05f720fe75e729f17",
     "scipy>=1.14",
 ]
 

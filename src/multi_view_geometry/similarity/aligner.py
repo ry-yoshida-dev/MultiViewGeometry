@@ -82,8 +82,10 @@ class SimilarityAligner:
             raise ValueError(
                 f"at least {sample_size} pairs are needed, got {correspondences.count}"
             )
-        runner = robust.build_runner(correspondences, self.constraints)
-        result = runner.try_run(correspondences)
+        runner = robust.build_runner(self.constraints)
+        result = runner.try_run(
+            correspondences, ordering=robust.sampling_order(correspondences)
+        )
         if result is None:
             raise ValueError("no sample of the pairs determines a transform")
         return result.is_inlier

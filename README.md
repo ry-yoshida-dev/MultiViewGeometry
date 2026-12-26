@@ -50,7 +50,7 @@ pip install git+https://github.com/ry-yoshida-dev/MultiViewGeometry.git
 
 ```python
 import numpy as np
-from sample_consensus import MagsacEvaluatorConfig, SACRunner
+from sample_consensus import MagsacEvaluatorParameters, SACRunner
 
 from multi_view_geometry import (
     EpipolarResidualCalculator,
@@ -78,7 +78,7 @@ threshold = 1.0 / 500.0  # one pixel at a focal length of 500 pixels
 relative = SACRunner(
     solver=FivePointRelativePoseSolver(),
     residual_calculator=EpipolarResidualCalculator(),
-    evaluator_config=MagsacEvaluatorConfig(threshold=threshold),
+    evaluator=MagsacEvaluatorParameters(threshold=threshold),
     seed=0,
 ).run(RayPairs(first_rays, second_rays))
 print(
@@ -90,7 +90,7 @@ print(relative.inlier_count)  # 150
 absolute = SACRunner(
     solver=P3PSolver(),
     residual_calculator=ReprojectionAngleResidualCalculator(),
-    evaluator_config=MagsacEvaluatorConfig(threshold=threshold),
+    evaluator=MagsacEvaluatorParameters(threshold=threshold),
     seed=0,
 ).run(PointRays(second_rays, points))
 print(absolute.model.center.round(3) + 0.0)  # [1. 0. 0.]
@@ -116,7 +116,7 @@ planar = RayPairs(plane, plane - second_center)
 homography = SACRunner(
     solver=HomographySolver(),
     residual_calculator=HomographyResidualCalculator(),
-    evaluator_config=MagsacEvaluatorConfig(threshold=threshold),
+    evaluator=MagsacEvaluatorParameters(threshold=threshold),
     seed=0,
 ).run(planar)
 inlier_pairs = RayPairs(

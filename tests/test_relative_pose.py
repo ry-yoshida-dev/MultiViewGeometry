@@ -3,7 +3,11 @@ import numpy.typing as npt
 import pytest
 from array_type import BoolArray, Float64Array
 from rotation import RotationVector
-from sample_consensus import MagsacEvaluatorConfig, MsacEvaluatorConfig, SACRunner
+from sample_consensus import (
+    MagsacEvaluatorParameters,
+    MsacEvaluatorParameters,
+    SACRunner,
+)
 
 from multi_view_geometry import (
     EightPointRelativePoseSolver,
@@ -166,13 +170,13 @@ def test_consensus_rejects_outliers(
     )
     data = RayPairs(add_noise(scene.first_rays, SIGMA, generator), second)
     for config in (
-        MsacEvaluatorConfig(threshold=3 * SIGMA),
-        MagsacEvaluatorConfig(threshold=3 * SIGMA),
+        MsacEvaluatorParameters(threshold=3 * SIGMA),
+        MagsacEvaluatorParameters(threshold=3 * SIGMA),
     ):
         result = SACRunner(
             solver=solver,
             residual_calculator=EpipolarResidualCalculator(),
-            evaluator_config=config,
+            evaluator=config,
             seed=0,
         ).run(data)
         assert isinstance(result.model, Pose)
@@ -329,7 +333,7 @@ def test_consensus_with_each_distance(
     result = SACRunner(
         solver=solver_type(distance=distance),
         residual_calculator=EpipolarResidualCalculator(distance=distance),
-        evaluator_config=MagsacEvaluatorConfig(threshold=3 * SIGMA),
+        evaluator=MagsacEvaluatorParameters(threshold=3 * SIGMA),
         seed=0,
     ).run(RayPairs(add_noise(scene.first_rays, SIGMA, generator), second))
     assert pose_errors(result.model.parameters[np.newaxis], scene)[0] < 0.05
