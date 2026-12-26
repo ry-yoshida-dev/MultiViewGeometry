@@ -23,9 +23,9 @@ classifiers = [
 ]
 dependencies = [
     "numpy>=2.2",
-    "array-type @ git+https://github.com/ry-yoshida-dev/ArrayType.git",
-    "rotation @ git+https://github.com/ry-yoshida-dev/Rotation.git",
-    "sample-consensus @ git+https://github.com/ry-yoshida-dev/SampleConsensus.git@e5fb32c4a041ca57e47dc8b05f720fe75e729f17",
+    "array-type>=0.1.0",
+    "rotation>=0.1.0",
+    "sample-consensus>=0.2.1",
     "scipy>=1.14",
 ]
 
@@ -41,6 +41,16 @@ multi_view_geometry = ["py.typed"]
 
 [tool.uv]
 exclude-newer = "7 days"
+exclude-newer-package = {array-sampling = false, array-type = false, dataclass-initializer = false, dictconfig-handler = false, rotation = false, sample-consensus = false}
+
+[[tool.uv.index]]
+name = "ry-yoshida-dev"
+url = "https://ry-yoshida-dev.github.io/python-index/simple/"
+
+[tool.uv.sources]
+array-type = {index = "ry-yoshida-dev"}
+rotation = {index = "ry-yoshida-dev"}
+sample-consensus = {index = "ry-yoshida-dev"}
 
 [dependency-groups]
 dev = [
