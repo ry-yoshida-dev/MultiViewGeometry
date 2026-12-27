@@ -12,7 +12,7 @@ Minimal solvers for the geometry of calibrated cameras, built for [SampleConsens
 | Homography (planar scene or pure rotation) | `HomographySolver` | `RayPairs` | 4 | 1 | `HomographyResidualCalculator` |
 | Triangulation | `TriangulationSolver` | `ViewRays` | 2 | 1 | `TriangulationResidualCalculator` |
 
-Residuals are angles, so divide a pixel threshold by the focal length. Each solver keeps only the poses that put the sample in front of the cameras. Its weighted refinement starts from the model of the previous round, when SampleConsensus passes one, or from well-spread minimal samples, and minimizes smooth angular residuals by Levenberg-Marquardt with analytic Jacobians; relative poses also start from the linear eight-point solution, so planar scenes work. Homographies keep their sign, so they too work beyond 90 degrees; `HomographyDecomposition` splits one into the poses and plane normals that see the plane in front of both cameras, or recognizes a pure rotation. `RayTriangulator` intersects the rays of many points at once, with triangulation angles and validity, and `TriangulationAngles` gives the angles of points already known.
+Residuals are angles, so divide a pixel threshold by the focal length. Each solver keeps only the poses that put the sample in front of the cameras. Its weighted refinement starts from the model of the previous round, when SampleConsensus passes one, or from well-spread minimal samples, and minimizes smooth angular residuals by Levenberg-Marquardt with analytic Jacobians; relative poses also start from the linear eight-point solution, so planar scenes work. Homographies keep their sign, so they too work beyond 90 degrees; `HomographyPoseExtractor` splits one into the poses and plane normals that see the plane in front of both cameras, or recognizes a pure rotation. `RayTriangulator` intersects the rays of many points at once, with triangulation angles and validity, and `TriangulationAngles` gives the angles of points already known.
 
 For many cameras, as in global structure from motion, `GlobalRotationAverager` turns relative rotations into global ones (GLOMAP: a start, then L1 and robust reweighted refinement), and `GlobalPositioner` turns the rotated rays into camera centers and points without relative scales: GLOMAP's joint positioning of cameras and points, translation averaging of relative directions followed by triangulation, or both, with BATA or LUD residuals. Both take plain arrays and report cameras they cannot determine instead of guessing them.
 
@@ -25,7 +25,7 @@ Each choice of algorithm is one enum, with its trade-offs in the member docstrin
 | `EpipolarDistance` | `ANGULAR` (exact rotation onto an epipolar plane), `SAMPSON` (first order) | `EpipolarResidualCalculator`, relative pose solvers |
 | `P3PMethod` | `LAMBDA_TWIST` (Persson and Nordberg, 2018), `GRUNERT` (quartic by companion eigenvalues) | `P3PSolver` |
 | `HomographyDistance` | `SAMPSON` (both rays, to first order), `TRANSFER` (exact angle in the second view) | `HomographyResidualCalculator`, `HomographySolver` |
-| `HomographyDecompositionMethod` | `FAUGERAS` (Faugeras and Lustman, 1988; singular value decomposition), `MALIS_VARGAS` (Malis and Vargas, 2007; as in COLMAP) | `HomographyDecomposition` |
+| `HomographyDecompositionMethod` | `FAUGERAS` (Faugeras and Lustman, 1988; singular value decomposition), `MALIS_VARGAS` (Malis and Vargas, 2007; as in COLMAP) | `HomographyPoseExtractor` |
 | `TriangulationMethod` | `OPTIMAL_ANGULAR` (Lee and Civera, 2019; Gauss-Newton for more rays), `INVERSE_DEPTH_WEIGHTED_MIDPOINT`, `MIDPOINT` | `TriangulationSolver`, `RayTriangulator` |
 | `RotationInitializationMethod` | `CHORDAL` (least squares over all measurements), `SPANNING_TREE` (GLOMAP's start) | `GlobalRotationAverager` |
 | `L1SolverMethod` | `ADMM` (GLOMAP's L1 solver), `IRLS` (reweighted least squares to a tolerance) | `L1SolverMethod.build`, for the `l1_solver` of `RotationAveragingParameters` |
@@ -34,7 +34,7 @@ Each choice of algorithm is one enum, with its trade-offs in the member docstrin
 | `PositionInitializationMethod` | `LINEAR` (ShapeFit objective by reweighted linear solves), `RANDOM` (GLOMAP's start) | `PositionInitializationMethod.build`, for the `initializer` of `GlobalPositioningParameters` |
 | `RobustKernelMethod` | `SQUARED`, `HUBER`, `SOFT_L1`, `CAUCHY`, `GEMAN_MCCLURE`, `HALF_NORM` (smooth ℓ½) | `RobustKernelMethod.build`, for the `kernel` of the averaging and positioning parameters |
 | `LinearSystemMethod` | `AUTOMATIC` (dense or sparse by the predicted fill-in), `DENSE_CHOLESKY`, `SPARSE_LU`, `CONJUGATE_GRADIENT` (block-Jacobi preconditioned) | `LinearSystemMethod.build`, for the `linear_solver` of the averaging and positioning parameters |
-| `DerivativeMethod` | `ANALYTIC`, `CENTRAL_DIFFERENCE` (to verify a model's Jacobians) | `WeightedRefinement` |
+| `DerivativeMethod` | `ANALYTIC`, `CENTRAL_DIFFERENCE` (to verify a model's Jacobians) | `WeightedModelRefiner` |
 | `SimilarityMethod` | `MAHALANOBIS` (maximum likelihood under each target's information by Gauss-Newton), `CLOSED_FORM` (Umeyama or Horn, re-solved and finished at the same maximum likelihood) | `SimilarityMethod.build`, for the `estimator` of `SimilarityAligner` |
 | `ScaleEstimator` | `LEAST_SQUARES` (Umeyama, 1991), `SYMMETRIC` (Horn, 1987; inverse-consistent) | `ClosedFormSimilarityEstimator` |
 | `RotationConstraint` / `ScaleConstraint` | `FREE`, `VERTICAL_AXIS`, `FIXED` / `FREE`, `FIXED` | `AlignmentConstraints` |
@@ -55,7 +55,7 @@ from sample_consensus import MagsacEvaluatorParameters, SACRunner
 from multi_view_geometry import (
     EpipolarResidualCalculator,
     FivePointRelativePoseSolver,
-    HomographyDecomposition,
+    HomographyPoseExtractor,
     HomographyResidualCalculator,
     HomographySolver,
     P3PSolver,
@@ -122,7 +122,7 @@ homography = SACRunner(
 inlier_pairs = RayPairs(
     planar.first[homography.inlier_indices], planar.second[homography.inlier_indices]
 )
-for planar_pose in HomographyDecomposition().poses(homography.model, inlier_pairs):
+for planar_pose in HomographyPoseExtractor().poses(homography.model, inlier_pairs):
     # [-0.125  0.     0.   ]: the translation over the distance of the plane
     print(planar_pose.pose.translation.round(3) + 0.0)
 ```

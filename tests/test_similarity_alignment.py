@@ -8,6 +8,7 @@ from rotation import NearestRotationSolver, RotationMatrix, RotationVector
 from multi_view_geometry import (
     AlignmentConstraints,
     ClosedFormSimilarityEstimator,
+    GaussNewtonSimilarityRefiner,
     MahalanobisSimilarityEstimator,
     PointCorrespondences,
     RobustAlignmentParameters,
@@ -18,7 +19,6 @@ from multi_view_geometry import (
     Similarity,
     SimilarityAligner,
     SimilarityEstimator,
-    SimilarityGaussNewton,
     SimilarityMethod,
 )
 
@@ -323,7 +323,7 @@ def test_invalid_settings_raise() -> None:
     with pytest.raises(ValueError, match="decrement_tolerance"):
         _ = ClosedFormSimilarityEstimator(decrement_tolerance=0.0)
     with pytest.raises(ValueError, match="condition_limit"):
-        _ = SimilarityGaussNewton(condition_limit=1.0)
+        _ = GaussNewtonSimilarityRefiner(condition_limit=1.0)
     with pytest.raises(ValueError, match="standard_deviations"):
         _ = PointCorrespondences.with_standard_deviations(
             np.zeros((2, 3)), np.zeros((2, 3)), [1.0, 0.0]
@@ -553,7 +553,7 @@ def test_gauss_newton_batch_matches_single_fits() -> None:
         perturbed(scene.truth, np.full(7, 1e-3 * (index + 1)))
         for index, scene in enumerate(scenes)
     ]
-    refined, is_determined, is_converged = SimilarityGaussNewton().refine(
+    refined, is_determined, is_converged = GaussNewtonSimilarityRefiner().refine(
         np.stack([scene.source for scene in scenes]),
         np.stack([scene.target for scene in scenes]),
         np.stack([scene.information for scene in scenes]),
@@ -587,7 +587,7 @@ def test_gauss_newton_with_zero_iterations_judges_the_starts() -> None:
     heights_only[:, :2, :] = 0.0
     heights_only[:, :, :2] = 0.0
     starts = [optimum, away, optimum]
-    refined, is_determined, is_converged = SimilarityGaussNewton(
+    refined, is_determined, is_converged = GaussNewtonSimilarityRefiner(
         max_iterations=0
     ).refine(
         np.stack([scene.source] * 3),

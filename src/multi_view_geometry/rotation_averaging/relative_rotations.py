@@ -6,10 +6,10 @@ from typing import cast
 
 import numpy as np
 from array_type import BoolArray, Float64Array, IntegerArray
-from rotation import SpecialOrthogonalMatrix
+from rotation import SpecialOrthogonalAlgebra
 
 from ..graph_edges import GraphEdges
-from ..measurement_weights import MeasurementWeights
+from ..measurement_weight_validator import MeasurementWeightValidator
 
 
 @dataclass(frozen=True, eq=False)
@@ -60,8 +60,8 @@ class RelativeRotations:
             )
         if not np.all(np.isfinite(matrices)):
             raise ValueError("Invalid matrices: must be finite.")
-        SpecialOrthogonalMatrix.validate(matrices)
-        weights = MeasurementWeights.validated(self.weights, count)
+        SpecialOrthogonalAlgebra.validate(matrices)
+        weights = MeasurementWeightValidator.validated(self.weights, count)
         for array in (matrices, weights):
             array.setflags(write=False)
         object.__setattr__(self, "pairs", graph.pairs)

@@ -9,9 +9,9 @@ import scipy.sparse as sparse
 from array_type import Float64Array, IntegerArray
 
 from ...linear_algebra import LinearAlgebra
-from .body_growth import BodyGrowth
 from .body_registry import BodyRegistry
 from .rigid_bodies import RigidBodies
+from .rigid_body_grower import RigidBodyGrower
 
 
 @dataclass(frozen=True)
@@ -93,7 +93,7 @@ class RigidBodyFinder:
             (E, 3), from the positions whose rigidity is sought.
         """
         sine = math.sin(self.minimum_angle)
-        growth = BodyGrowth(node_count, sources, targets, units, sine)
+        grower = RigidBodyGrower(node_count, sources, targets, units, sine)
         state = BodyRegistry(node_count)
         is_covered = np.zeros(len(sources), dtype=np.bool_)
         adjacency: sparse.csr_matrix | None = None
@@ -101,51 +101,51 @@ class RigidBodyFinder:
             if is_covered[edge]:
                 continue
             seed = np.array([sources[edge], targets[edge]], dtype=np.int64)
-            body, absorbed = state.grow(growth, seed)
+            body, absorbed = state.grow(grower, seed)
             if len(body) == 2:
                 if adjacency is None:
-                    adjacency = self._adjacency(growth, node_count)
-                quadrilateral = self._quadrilateral(growth, adjacency, seed, sine)
+                    adjacency = self._adjacency(grower, node_count)
+                quadrilateral = self._quadrilateral(grower, adjacency, seed, sine)
                 if quadrilateral is None:
                     continue
-                body, absorbed = state.grow(growth, quadrilateral)
+                body, absorbed = state.grow(grower, quadrilateral)
             state.add(body, absorbed)
-            slots = growth.slots(body)
+            slots = grower.slots(body)
             state.is_member[body] = True
             is_covered[
-                growth.edges[slots[state.is_member[growth.neighbors[slots]]]]
+                grower.edges[slots[state.is_member[grower.neighbors[slots]]]]
             ] = True
             state.is_member[body] = False
         return state.bodies(is_covered)
 
     @staticmethod
-    def _adjacency(growth: BodyGrowth, node_count: int) -> sparse.csr_matrix:
+    def _adjacency(grower: RigidBodyGrower, node_count: int) -> sparse.csr_matrix:
         # The adjacency position plus one of a direction from each node to each
         # neighbor, the first of repeated ones.
-        rows = np.repeat(np.arange(node_count), np.diff(growth.offsets))
-        _, first = np.unique(rows * node_count + growth.neighbors, return_index=True)
+        rows = np.repeat(np.arange(node_count), np.diff(grower.offsets))
+        _, first = np.unique(rows * node_count + grower.neighbors, return_index=True)
         return sparse.csr_matrix(
-            (first + 1, (rows[first], growth.neighbors[first])),
+            (first + 1, (rows[first], grower.neighbors[first])),
             shape=(node_count, node_count),
         )
 
     @staticmethod
     def _quadrilateral(
-        growth: BodyGrowth,
+        grower: RigidBodyGrower,
         adjacency: sparse.csr_matrix,
         seed: IntegerArray,
         sine: float,
     ) -> IntegerArray | None:
         # The best non-coplanar cycle a - b - w - z - a through the seed edge.
         first, second = cast("list[int]", seed.tolist())
-        first_slots = growth.slots(seed[:1])
-        first_slots = first_slots[np.not_equal(growth.neighbors[first_slots], second)]
-        second_slots = growth.slots(seed[1:])
-        second_slots = second_slots[np.not_equal(growth.neighbors[second_slots], first)]
+        first_slots = grower.slots(seed[:1])
+        first_slots = first_slots[np.not_equal(grower.neighbors[first_slots], second)]
+        second_slots = grower.slots(seed[1:])
+        second_slots = second_slots[np.not_equal(grower.neighbors[second_slots], first)]
         if len(first_slots) == 0 or len(second_slots) == 0:
             return None
-        corners = growth.neighbors[first_slots]
-        opposites = growth.neighbors[second_slots]
+        corners = grower.neighbors[first_slots]
+        opposites = grower.neighbors[second_slots]
         block = sparse.coo_matrix(adjacency[opposites][:, corners])
         rows = np.asarray(block.row, dtype=np.int64)
         columns = np.asarray(block.col, dtype=np.int64)
@@ -157,9 +157,9 @@ class RigidBodyFinder:
         # Unique positions need the closing direction off the plane of the others.
         volumes = np.abs(
             LinearAlgebra.dot(
-                growth.bearings[second_slots[rows]],
+                grower.bearings[second_slots[rows]],
                 LinearAlgebra.cross(
-                    growth.bearings[first_slots[columns]], growth.bearings[closing]
+                    grower.bearings[first_slots[columns]], grower.bearings[closing]
                 ),
             )
         )

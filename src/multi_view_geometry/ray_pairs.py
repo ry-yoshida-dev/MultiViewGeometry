@@ -5,7 +5,7 @@ from dataclasses import dataclass
 import numpy as np
 from array_type import Float64Array
 
-from .directions import Directions
+from .direction_normalizer import DirectionNormalizer
 
 
 @dataclass(frozen=True, eq=False)
@@ -32,8 +32,8 @@ class RayPairs:
 
     def __post_init__(self) -> None:
         """Validate the rays and store read-only unit copies."""
-        first = Directions.unit(self.first, "first rays")
-        second = Directions.unit(self.second, "second rays", len(first))
+        first = DirectionNormalizer.unit(self.first, "first rays")
+        second = DirectionNormalizer.unit(self.second, "second rays", len(first))
         for array in (first, second):
             array.setflags(write=False)
         object.__setattr__(self, "first", first)

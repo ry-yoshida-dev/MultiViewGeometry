@@ -4,7 +4,7 @@ from .correspondence_rows import CorrespondenceRows
 from .distance import AlignmentDistance
 from .estimator import SimilarityEstimator
 from .estimators import ClosedFormSimilarityEstimator, MahalanobisSimilarityEstimator
-from .gauss_newton import SimilarityGaussNewton
+from .gauss_newton_refiner import GaussNewtonSimilarityRefiner
 from .linearization import SimilarityLinearization
 from .method import SimilarityMethod
 from .point_correspondences import PointCorrespondences
@@ -35,7 +35,7 @@ __all__ = [
     "Similarity",
     "SimilarityAligner",
     "SimilarityEstimator",
-    "SimilarityGaussNewton",
+    "GaussNewtonSimilarityRefiner",
     "SimilarityLinearization",
     "SimilarityMethod",
     "SimilarityResidualCalculator",

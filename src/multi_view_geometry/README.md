@@ -22,15 +22,15 @@ Ray-based geometry of calibrated cameras: input data, poses, the shared weighted
 | [ray_pairs.py](ray_pairs.py) | `RayPairs`: corresponding rays of two cameras |
 | [point_rays.py](point_rays.py) | `PointRays`: camera rays toward known points |
 | [view_rays.py](view_rays.py) | `ViewRays`: world rays from camera centers |
-| [directions.py](directions.py) | `Directions`: validation of 3D vectors and scaling to unit length |
+| [direction_normalizer.py](direction_normalizer.py) | `DirectionNormalizer`: validation of 3D vectors and scaling to unit length |
 | [ray_depths.py](ray_depths.py) | `RayDepths`: depths of the closest points of two rays |
-| [ray_conditioning.py](ray_conditioning.py) | `RayConditioning`: whitening of rays, the conditioning of linear solvers on the sphere |
+| [ray_whitener.py](ray_whitener.py) | `RayWhitener`: whitening of rays, the conditioning of linear solvers on the sphere |
 | [ray_angles.py](ray_angles.py) | `RayAngles`: angles in the chord form and smooth differences between rays |
 | [linear_algebra.py](linear_algebra.py) | `LinearAlgebra`: batched small-matrix kernels, closed-form products, tangent bases, and solves with float64 result types |
 | [robust/](robust/README.md) | Robust kernels of squared residual norms with their weights |
 | [least_absolute_deviations/](least_absolute_deviations/README.md) | Least absolute deviations by ADMM or reweighted least squares |
 | [linear_systems/](linear_systems/README.md) | Dense, sparse, and iterative solvers of sparse positive definite systems |
 | [graph_edges.py](graph_edges.py) | `GraphEdges`: validated node pairs with cached degrees, connected components, and adjacency |
-| [measurement_indices.py](measurement_indices.py) | `MeasurementIndices`: validation of the node indices of measurements |
-| [measurement_weights.py](measurement_weights.py) | `MeasurementWeights`: validation of optional positive weights |
+| [measurement_index_validator.py](measurement_index_validator.py) | `MeasurementIndexValidator`: validation of the node indices of measurements |
+| [measurement_weight_validator.py](measurement_weight_validator.py) | `MeasurementWeightValidator`: validation of optional positive weights |
 | [py.typed](py.typed) | Marker declaring the package as typed for static analysers |

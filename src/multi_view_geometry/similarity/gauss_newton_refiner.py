@@ -17,7 +17,7 @@ _ROUNDING_MARGIN = 16.0
 
 
 @dataclass(frozen=True)
-class SimilarityGaussNewton:
+class GaussNewtonSimilarityRefiner:
     """
     Batched Gauss-Newton on the Mahalanobis cost of groups of point pairs.
 

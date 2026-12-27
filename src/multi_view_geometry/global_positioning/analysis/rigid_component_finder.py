@@ -18,9 +18,9 @@ from .rigid_components import RigidComponents
 
 
 @dataclass(frozen=True)
-class ParallelRigidity:
+class RigidComponentFinder:
     """
-    The parallel rigid components of positioned nodes: groups whose directions fix their shape.
+    Finds the parallel rigid components of positioned nodes: groups whose directions fix their shape.
 
     Directions fix positions only up to motions that keep every measured
     difference parallel to itself. Besides translating and scaling the whole,

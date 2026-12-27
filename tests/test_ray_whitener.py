@@ -1,6 +1,6 @@
 import numpy as np
 
-from multi_view_geometry.ray_conditioning import RayConditioning
+from multi_view_geometry.ray_whitener import RayWhitener
 
 from .conftest import unit
 
@@ -15,7 +15,7 @@ def test_whitened_rays_have_identity_moments() -> None:
     wide = unit(generator.normal(size=(30, 3)))
     rays = np.stack([narrow, wide])
     weights = generator.uniform(0.5, 2.0, (2, 30))
-    transforms, inverses = RayConditioning.whitening(rays, weights)
+    transforms, inverses = RayWhitener.whitening(rays, weights)
     np.testing.assert_allclose(
         transforms @ inverses, np.broadcast_to(np.eye(3), (2, 3, 3)), atol=1e-9
     )
@@ -31,6 +31,6 @@ def test_whitened_rays_have_identity_moments() -> None:
 def test_rays_in_a_plane_keep_a_finite_transform() -> None:
     angles = np.linspace(0.0, 1.0, 10)
     rays = np.stack([np.cos(angles), np.sin(angles), np.zeros(10)], axis=-1)
-    transforms, inverses = RayConditioning.whitening(rays[np.newaxis], np.ones((1, 10)))
+    transforms, inverses = RayWhitener.whitening(rays[np.newaxis], np.ones((1, 10)))
     assert np.all(np.isfinite(transforms))
     assert np.all(np.isfinite(inverses))

@@ -5,7 +5,7 @@ from dataclasses import dataclass
 import numpy as np
 from array_type import Float64Array
 
-from .directions import Directions
+from .direction_normalizer import DirectionNormalizer
 
 
 @dataclass(frozen=True, eq=False)
@@ -33,8 +33,8 @@ class PointRays:
 
     def __post_init__(self) -> None:
         """Validate the data and store read-only copies."""
-        rays = Directions.unit(self.rays, "rays")
-        points = Directions.vectors(self.points, "points", len(rays))
+        rays = DirectionNormalizer.unit(self.rays, "rays")
+        points = DirectionNormalizer.vectors(self.points, "points", len(rays))
         for array in (rays, points):
             array.setflags(write=False)
         object.__setattr__(self, "rays", rays)

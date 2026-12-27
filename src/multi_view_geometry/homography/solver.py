@@ -7,12 +7,12 @@ import numpy as np
 from array_type import BoolArray, Float64Array
 from sample_consensus import Solver
 
-from ..ray_conditioning import RayConditioning
 from ..ray_pairs import RayPairs
-from ..refinement import Linearization, WeightedRefinement
+from ..ray_whitener import RayWhitener
+from ..refinement import Linearization, WeightedModelRefiner
+from .algebra import HomographyAlgebra
 from .distance import HomographyDistance
-from .matrices import HomographyMatrices
-from .matrix import HomographyMatrix
+from .matrix import RayHomography
 from .transfer import HomographyTransfer
 
 _DEGENERACY_TOLERANCE = 1e-10
@@ -20,7 +20,7 @@ _PARAMETER_COUNT = 9
 
 
 @dataclass(frozen=True)
-class HomographySolver(Solver[RayPairs, HomographyMatrix]):
+class HomographySolver(Solver[RayPairs, RayHomography]):
     """
     Homography between the rays of two cameras, for planar scenes and pure rotations.
 
@@ -31,7 +31,7 @@ class HomographySolver(Solver[RayPairs, HomographyMatrix]):
     homographies ``H.ravel()`` of unit norm with shape (9,). Rays of any direction
     work, including those beyond 90 degrees from the optical axis. Pair it with
     :class:`HomographyResidualCalculator`, and split the result with
-    :class:`HomographyDecomposition`.
+    :class:`HomographyPoseExtractor`.
 
     Weighted refinement starts from the current estimate, from the weighted linear
     solution of all rows, and from minimal samples, and minimizes the chosen
@@ -42,13 +42,13 @@ class HomographySolver(Solver[RayPairs, HomographyMatrix]):
 
     Parameters
     ----------
-    refinement : WeightedRefinement, optional
+    refinement : WeightedModelRefiner, optional
         Settings of the weighted refinement.
     distance : HomographyDistance, default HomographyDistance.SAMPSON
         Distance minimized by the weighted refinement.
     """
 
-    refinement: WeightedRefinement = field(default_factory=WeightedRefinement)
+    refinement: WeightedModelRefiner = field(default_factory=WeightedModelRefiner)
     distance: HomographyDistance = HomographyDistance.SAMPSON
 
     @property
@@ -78,10 +78,10 @@ class HomographySolver(Solver[RayPairs, HomographyMatrix]):
         """Reject samples with three rays of either view in a plane through its center."""
         return np.logical_and(
             np.greater(
-                HomographyMatrices.spreads(samples[..., :3]), _DEGENERACY_TOLERANCE
+                HomographyAlgebra.spreads(samples[..., :3]), _DEGENERACY_TOLERANCE
             ),
             np.greater(
-                HomographyMatrices.spreads(samples[..., 3:]), _DEGENERACY_TOLERANCE
+                HomographyAlgebra.spreads(samples[..., 3:]), _DEGENERACY_TOLERANCE
             ),
         )
 
@@ -93,7 +93,7 @@ class HomographySolver(Solver[RayPairs, HomographyMatrix]):
         Samples whose homography would map a ray onto the opposite of its second
         ray, or that are degenerate, give none.
         """
-        matrices, is_consistent = HomographyMatrices.four_point(
+        matrices, is_consistent = HomographyAlgebra.four_point(
             samples[..., :3], samples[..., 3:]
         )
         return matrices[is_consistent].reshape(-1, _PARAMETER_COUNT)
@@ -132,9 +132,9 @@ class HomographySolver(Solver[RayPairs, HomographyMatrix]):
         return self.refinement.solve(self, rows, weights, initial, candidates)
 
     @override
-    def to_model(self, parameters: Float64Array) -> HomographyMatrix:
-        """Wrap parameters (9,) in a :class:`HomographyMatrix`."""
-        return HomographyMatrix.from_parameters(parameters)
+    def to_model(self, parameters: Float64Array) -> RayHomography:
+        """Wrap parameters (9,) in a :class:`RayHomography`."""
+        return RayHomography.from_parameters(parameters)
 
     def linear_matrices(
         self, samples: Float64Array, weights: Float64Array
@@ -162,10 +162,10 @@ class HomographySolver(Solver[RayPairs, HomographyMatrix]):
         """
         first = samples[..., :3]
         second = samples[..., 3:]
-        first_transforms, _ = RayConditioning.whitening(first, weights)
-        second_transforms, second_inverses = RayConditioning.whitening(second, weights)
+        first_transforms, _ = RayWhitener.whitening(first, weights)
+        second_transforms, second_inverses = RayWhitener.whitening(second, weights)
         constraints = (
-            HomographyMatrices.constraint_rows(
+            HomographyAlgebra.constraint_rows(
                 first @ first_transforms, second @ second_transforms
             )
             * np.sqrt(weights)[..., np.newaxis, np.newaxis]
@@ -176,7 +176,7 @@ class HomographySolver(Solver[RayPairs, HomographyMatrix]):
         _, _, right = np.linalg.svd(triangular)
         conditioned = right[..., -1, :].reshape(-1, 3, 3)
         matrices = second_inverses @ conditioned @ first_transforms
-        return HomographyMatrices.oriented(matrices, first, second, weights).reshape(
+        return HomographyAlgebra.oriented(matrices, first, second, weights).reshape(
             -1, _PARAMETER_COUNT
         )
 
@@ -196,7 +196,7 @@ class HomographySolver(Solver[RayPairs, HomographyMatrix]):
         """
         return HomographyTransfer.of(rows).linearization(
             parameters.reshape(3, 3),
-            HomographyMatrices.tangents(parameters),
+            HomographyAlgebra.tangents(parameters),
             self.distance,
         )
 
@@ -204,6 +204,6 @@ class HomographySolver(Solver[RayPairs, HomographyMatrix]):
         """
         Move the unit homography along its tangents by ``steps`` (S, 8), back to unit norm.
         """
-        tangents = HomographyMatrices.tangents(parameters).reshape(8, _PARAMETER_COUNT)
+        tangents = HomographyAlgebra.tangents(parameters).reshape(8, _PARAMETER_COUNT)
         moved = parameters + steps @ tangents
         return moved / np.linalg.norm(moved, axis=-1, keepdims=True)

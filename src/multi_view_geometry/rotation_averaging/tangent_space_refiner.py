@@ -11,12 +11,12 @@ from ..least_absolute_deviations import L1Problem, L1Solution, L1Solver
 from ..linear_algebra import LinearAlgebra
 from ..linear_systems import LinearSystemSolver
 from ..robust import RobustKernel
-from .refinement_progress import RefinementProgress
 from .relative_rotations import RelativeRotations
+from .tangent_refinement_result import TangentRefinementResult
 
 
 @dataclass(frozen=True)
-class TangentRefinement:
+class TangentSpaceRotationRefiner:
     """
     Robust rotation averaging in the Lie algebra, by an L1 and a reweighted stage.
 
@@ -73,7 +73,7 @@ class TangentRefinement:
 
     def refine(
         self, relative: RelativeRotations, rotations: Float64Array
-    ) -> RefinementProgress:
+    ) -> TangentRefinementResult:
         """
         Refine absolute rotations in place of a copy.
 
@@ -87,7 +87,7 @@ class TangentRefinement:
 
         Returns
         -------
-        RefinementProgress
+        TangentRefinementResult
             The refined rotations and the steps taken by each stage.
         """
         graph = relative.graph
@@ -96,7 +96,7 @@ class TangentRefinement:
         is_free[graph.component_roots] = False
         free = np.flatnonzero(is_free)
         if len(free) == 0 or graph.count == 0:
-            return RefinementProgress(estimate, 0, 0, np.zeros(0), 0, True)
+            return TangentRefinementResult(estimate, 0, 0, np.zeros(0), 0, True)
         incidence = self._incidence(relative.pairs, is_free)
         base = relative.edge_weights if self.is_weighted else np.ones(graph.count)
         l1_steps = 0
@@ -148,7 +148,7 @@ class TangentRefinement:
                 if self._step(estimate, is_free, deltas) < self.irls_step_tolerance:
                     is_irls_converged = True
                     break
-        return RefinementProgress(
+        return TangentRefinementResult(
             estimate,
             l1_steps,
             l1_solver_iterations,

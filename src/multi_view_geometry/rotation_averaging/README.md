@@ -14,6 +14,6 @@ Global rotations of many cameras from noisy relative rotations with outliers, as
 | [initialization_method.py](initialization_method.py) | `RotationInitializationMethod`: chordal relaxation or spanning tree, with their trade-offs |
 | [rotation_initializer.py](rotation_initializer.py) | `RotationInitializer`: interface of the starts |
 | [rotation_initializers/](rotation_initializers/README.md) | The starts |
-| [tangent_refinement.py](tangent_refinement.py) | `TangentRefinement`: L1 regressions, then reweighted Gauss-Newton steps, on the linearized rotation errors |
-| [refinement_progress.py](refinement_progress.py) | `RefinementProgress`: refined rotations, iterations, and convergence |
+| [tangent_space_refiner.py](tangent_space_refiner.py) | `TangentSpaceRotationRefiner`: L1 regressions, then reweighted Gauss-Newton steps, on the linearized rotation errors |
+| [tangent_refinement_result.py](tangent_refinement_result.py) | `TangentRefinementResult`: refined rotations, iterations, and convergence |
 | [result.py](result.py) | `RotationAveragingResult`: rotations, components, residual angles, inlier masks, and convergence |

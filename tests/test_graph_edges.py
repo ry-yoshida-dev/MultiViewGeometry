@@ -2,7 +2,7 @@ import numpy as np
 import pytest
 
 from multi_view_geometry import GraphEdges
-from multi_view_geometry.measurement_indices import MeasurementIndices
+from multi_view_geometry.measurement_index_validator import MeasurementIndexValidator
 
 
 def test_components_are_numbered_by_their_smallest_node() -> None:
@@ -51,7 +51,7 @@ def test_graph_properties_are_cached_and_read_only() -> None:
 
 def test_measurement_indices_are_validated() -> None:
     np.testing.assert_array_equal(
-        MeasurementIndices.validated([2, 0], "indices", 3), [2, 0]
+        MeasurementIndexValidator.validated([2, 0], "indices", 3), [2, 0]
     )
     with pytest.raises(ValueError, match="must lie in"):
-        _ = MeasurementIndices.validated([3], "indices", 3)
+        _ = MeasurementIndexValidator.validated([3], "indices", 3)

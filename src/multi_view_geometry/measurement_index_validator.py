@@ -5,7 +5,7 @@ import numpy.typing as npt
 from array_type import IntegerArray
 
 
-class MeasurementIndices:
+class MeasurementIndexValidator:
     """Validation of the node indices of measurements."""
 
     @staticmethod

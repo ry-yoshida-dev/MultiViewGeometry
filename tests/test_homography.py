@@ -9,17 +9,17 @@ from rotation import RotationVector
 from sample_consensus import MagsacEvaluatorParameters, SACRunner
 
 from multi_view_geometry import (
-    HomographyDecomposition,
     HomographyDecompositionMethod,
     HomographyDistance,
-    HomographyMatrix,
+    HomographyPoseExtractor,
     HomographyResidualCalculator,
     HomographySolver,
     PlanarPose,
     Pose,
+    RayHomography,
     RayPairs,
 )
-from multi_view_geometry.homography import HomographyMatrices
+from multi_view_geometry.homography import HomographyAlgebra
 from multi_view_geometry.linear_algebra import LinearAlgebra
 
 from .conftest import add_noise, replace_with_outliers, rotation_errors, unit
@@ -185,7 +185,7 @@ def test_screening_does_not_depend_on_the_field_of_view() -> None:
         image = generator.uniform(-width, width, (4, 2))
         first = unit(np.concatenate([image, np.ones((4, 1))], axis=-1))
         samples = np.concatenate([first, first @ rotation.T], axis=-1)[np.newaxis]
-        spreads.append(float(np.min(HomographyMatrices.spreads(samples[..., :3]))))
+        spreads.append(float(np.min(HomographyAlgebra.spreads(samples[..., :3]))))
         assert HomographySolver().screen_samples(samples)[0]
     assert spreads[1] == pytest.approx(spreads[0], rel=0.5)
 
@@ -316,7 +316,7 @@ def test_residuals_of_several_homographies_are_batched() -> None:
 def test_tangents_are_orthonormal_and_normal_to_the_homography() -> None:
     scene = planar_scene(13, SceneKind.GENERIC)
     parameters = scene.matrix.ravel()
-    tangents = HomographyMatrices.tangents(parameters).reshape(8, 9)
+    tangents = HomographyAlgebra.tangents(parameters).reshape(8, 9)
     np.testing.assert_allclose(tangents @ tangents.T, np.eye(8), atol=1e-15)
     np.testing.assert_allclose(tangents @ parameters, 0.0, atol=1e-15)
     moved = HomographySolver().retract(parameters, np.full((2, 8), 0.1))
@@ -394,9 +394,9 @@ def test_decomposition_contains_the_true_pose(
     method: HomographyDecompositionMethod, kind: SceneKind, seed: int
 ) -> None:
     scene = planar_scene(seed, kind)
-    decomposition = HomographyDecomposition(method=method)
-    homography = HomographyMatrix(scene.matrix)
-    candidates = decomposition.candidates(homography)
+    extractor = HomographyPoseExtractor(method=method)
+    homography = RayHomography(scene.matrix)
+    candidates = extractor.candidates(homography)
     rotations = candidates.rotations[0, :, :, :]
     np.testing.assert_allclose(
         np.swapaxes(rotations, -1, -2) @ rotations,
@@ -427,8 +427,8 @@ def test_visible_poses_include_the_true_one(
     method: HomographyDecompositionMethod, kind: SceneKind
 ) -> None:
     scene = planar_scene(16, kind)
-    poses = HomographyDecomposition(method=method).poses(
-        HomographyMatrix(scene.matrix), RayPairs(scene.first_rays, scene.second_rays)
+    poses = HomographyPoseExtractor(method=method).poses(
+        RayHomography(scene.matrix), RayPairs(scene.first_rays, scene.second_rays)
     )
     assert 1 <= len(poses) <= 2
     assert all(pose.visible_count == 60 for pose in poses)
@@ -459,10 +459,10 @@ def test_plane_between_the_cameras_is_split_by_faugeras_only() -> None:
         normal,
         np.concatenate([generator.uniform(-0.5, 0.5, (30, 2)), np.ones((30, 1))], -1),
     )
-    homography = HomographyMatrix(scene.matrix)
+    homography = RayHomography(scene.matrix)
     assert np.linalg.det(homography.matrix) < 0.0
     pairs = RayPairs(scene.first_rays, scene.second_rays)
-    poses = HomographyDecomposition().poses(homography, pairs)
+    poses = HomographyPoseExtractor().poses(homography, pairs)
     assert (
         min(
             rotation_errors(p.pose.rotation_matrix[np.newaxis], rotation)[0]
@@ -470,16 +470,16 @@ def test_plane_between_the_cameras_is_split_by_faugeras_only() -> None:
         )
         < 1e-10
     )
-    malis = HomographyDecomposition(method=HomographyDecompositionMethod.MALIS_VARGAS)
+    malis = HomographyPoseExtractor(method=HomographyDecompositionMethod.MALIS_VARGAS)
     assert malis.poses(homography, pairs) == ()
 
 
 def test_pure_rotation_is_detected() -> None:
     scene = planar_scene(18, SceneKind.PURE_ROTATION)
-    homography = HomographyMatrix(scene.matrix)
+    homography = RayHomography(scene.matrix)
     assert homography.baseline_ratio < 1e-14
     assert homography.is_pure_rotation()
-    poses = HomographyDecomposition().poses(
+    poses = HomographyPoseExtractor().poses(
         homography, RayPairs(scene.first_rays, scene.second_rays)
     )
     assert len(poses) == 1
@@ -498,7 +498,7 @@ def test_baseline_ratio_is_the_translation_over_the_plane_distance(
     kind: SceneKind,
 ) -> None:
     scene = planar_scene(19, kind)
-    homography = HomographyMatrix(scene.matrix)
+    homography = RayHomography(scene.matrix)
     assert homography.baseline_ratio == pytest.approx(
         float(np.linalg.norm(scene.translation)), rel=1e-12
     )
@@ -506,9 +506,9 @@ def test_baseline_ratio_is_the_translation_over_the_plane_distance(
     assert homography.is_pure_rotation(tolerance=1.0)
 
 
-def test_homography_matrix_transfers_and_inverts() -> None:
+def test_ray_homography_transfers_and_inverts() -> None:
     scene = planar_scene(20, SceneKind.GENERIC)
-    homography = HomographyMatrix(3.0 * scene.matrix)
+    homography = RayHomography(3.0 * scene.matrix)
     np.testing.assert_allclose(homography.matrix, scene.matrix, atol=1e-15)
     np.testing.assert_allclose(
         homography.transfer(scene.points), scene.second_rays, atol=1e-14
@@ -517,7 +517,7 @@ def test_homography_matrix_transfers_and_inverts() -> None:
         homography.inverse.transfer(scene.second_rays), scene.first_rays, atol=1e-14
     )
     np.testing.assert_allclose(
-        HomographyMatrix.from_parameters(homography.parameters).matrix,
+        RayHomography.from_parameters(homography.parameters).matrix,
         homography.matrix,
     )
     values = homography.singular_values
@@ -532,14 +532,14 @@ def test_homography_matrix_transfers_and_inverts() -> None:
 )
 def test_invalid_matrices_are_rejected(matrix: Float64Array) -> None:
     with pytest.raises(ValueError):
-        _ = HomographyMatrix(matrix)
+        _ = RayHomography(matrix)
 
 
 def test_invalid_settings_are_rejected() -> None:
     with pytest.raises(ValueError):
-        _ = HomographyDecomposition(rotation_tolerance=-1.0)
+        _ = HomographyPoseExtractor(rotation_tolerance=-1.0)
     with pytest.raises(ValueError):
-        _ = HomographyMatrix(np.eye(3)).is_pure_rotation(tolerance=np.inf)
+        _ = RayHomography(np.eye(3)).is_pure_rotation(tolerance=np.inf)
     pose = Pose.from_parameters(np.concatenate([np.eye(3).ravel(), np.zeros(3)]))
     with pytest.raises(ValueError):
         _ = PlanarPose(pose=pose, normal=np.array([1.0, 1.0, 0.0]), visible_count=1)

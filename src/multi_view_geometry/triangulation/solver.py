@@ -9,11 +9,11 @@ from sample_consensus import Solver
 
 from ..linear_algebra import LinearAlgebra
 from ..ray_angles import RayAngles
-from ..refinement import Linearization, WeightedRefinement
+from ..refinement import Linearization, WeightedModelRefiner
 from ..view_rays import ViewRays
 from .method import TriangulationMethod
 from .ray_groups import RayGroups
-from .ray_pair_intersection import RayPairIntersection
+from .ray_pair_triangulator import RayPairTriangulator
 from .ray_triangulator import RayTriangulator
 
 _PARALLEL_TOLERANCE = 1e-12
@@ -37,13 +37,13 @@ class TriangulationSolver(Solver[ViewRays, Float64Array]):
 
     Parameters
     ----------
-    refinement : WeightedRefinement, optional
+    refinement : WeightedModelRefiner, optional
         Settings of the weighted refinement.
     method : TriangulationMethod, default TriangulationMethod.OPTIMAL_ANGULAR
         The triangulation method of minimal samples.
     """
 
-    refinement: WeightedRefinement = field(default_factory=WeightedRefinement)
+    refinement: WeightedModelRefiner = field(default_factory=WeightedModelRefiner)
     method: TriangulationMethod = TriangulationMethod.OPTIMAL_ANGULAR
 
     @property
@@ -77,7 +77,7 @@ class TriangulationSolver(Solver[ViewRays, Float64Array]):
     @override
     def solve_minimal(self, samples: Float64Array) -> Float64Array:
         """Intersect each pair of rays (B, 2, 6), returning points (K, 3)."""
-        points, is_valid = RayPairIntersection.points(
+        points, is_valid = RayPairTriangulator.points(
             samples[:, 0, :3],
             samples[:, 0, 3:],
             samples[:, 1, :3],

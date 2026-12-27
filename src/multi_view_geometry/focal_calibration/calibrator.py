@@ -9,7 +9,7 @@ import scipy.sparse as sparse
 from array_type import BoolArray, Float64Array, IntegerArray
 from scipy.optimize import least_squares
 
-from .fetzer_residual import FetzerResidual
+from .fetzer_residual_calculator import FetzerResidualCalculator
 from .result import FocalCalibrationResult
 
 
@@ -20,7 +20,7 @@ class FocalCalibrator:
 
     GLOMAP's view graph calibration (glomap/estimators/view_graph_calibration.cc):
     one focal length per camera, shared by both axes, minimizes the Cauchy-robust
-    sum of the :class:`FetzerResidual` of every pair, bounded below, with the
+    sum of the :class:`FetzerResidualCalculator` of every pair, bounded below, with the
     focal lengths of cameras with a trusted prior held. A refined focal length
     that moved by more than the ratio from its start is discarded for the start,
     and pairs whose residual norm at the result exceeds the maximum are flagged
@@ -147,7 +147,7 @@ class FocalCalibrator:
             raise ValueError("Invalid pairs: camera indices out of range.")
         if not np.all(np.isfinite(focals) & (focals > 0.0)):
             raise ValueError("Invalid focals: must be positive and finite.")
-        coefficients = FetzerResidual.coefficients(
+        coefficients = FetzerResidualCalculator.coefficients(
             fundamentals, principal_points[pairs[:, 0]], principal_points[pairs[:, 1]]
         )
         is_paired = np.zeros(camera_count, dtype=np.bool_)
@@ -164,7 +164,7 @@ class FocalCalibrator:
             def residuals(values: Float64Array) -> Float64Array:
                 current = focals.astype(np.float64, copy=True)
                 current[free] = values
-                return FetzerResidual.residuals(
+                return FetzerResidualCalculator.residuals(
                     coefficients, current[pairs[:, 0]], current[pairs[:, 1]]
                 ).ravel()
 
@@ -207,7 +207,7 @@ class FocalCalibrator:
             )
             refined[free[is_kept]] = values[is_kept]
             is_refined[free[is_kept]] = True
-        pair_residuals = FetzerResidual.residuals(
+        pair_residuals = FetzerResidualCalculator.residuals(
             coefficients, refined[pairs[:, 0]], refined[pairs[:, 1]]
         )
         return FocalCalibrationResult(
@@ -236,17 +236,25 @@ class FocalCalibrator:
         # two focal lengths of its pair only, so central differences of all
         # pairs at once give J.
         first, second = focals[pairs[:, 0]], focals[pairs[:, 1]]
-        residuals = FetzerResidual.residuals(coefficients, first, second)
+        residuals = FetzerResidualCalculator.residuals(coefficients, first, second)
         derivatives: list[Float64Array] = []
         for is_first in (True, False):
             steps = 1e-6 * (first if is_first else second)
             shift = steps[:, np.newaxis]
             if is_first:
-                forward = FetzerResidual.residuals(coefficients, first + steps, second)
-                backward = FetzerResidual.residuals(coefficients, first - steps, second)
+                forward = FetzerResidualCalculator.residuals(
+                    coefficients, first + steps, second
+                )
+                backward = FetzerResidualCalculator.residuals(
+                    coefficients, first - steps, second
+                )
             else:
-                forward = FetzerResidual.residuals(coefficients, first, second + steps)
-                backward = FetzerResidual.residuals(coefficients, first, second - steps)
+                forward = FetzerResidualCalculator.residuals(
+                    coefficients, first, second + steps
+                )
+                backward = FetzerResidualCalculator.residuals(
+                    coefficients, first, second - steps
+                )
             derivatives.append((forward - backward) / (2.0 * shift))
         scaled = (residuals / self.loss_scale) ** 2
         weights = np.maximum((1.0 - scaled) / (1.0 + scaled) ** 2, 0.0)

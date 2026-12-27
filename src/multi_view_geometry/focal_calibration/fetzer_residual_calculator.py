@@ -9,9 +9,9 @@ _SMALLEST_DENOMINATOR = 1e-6
 """Replacement of a vanishing denominator, as in GLOMAP."""
 
 
-class FetzerResidual:
+class FetzerResidualCalculator:
     """
-    Residuals of focal lengths against fundamental matrices, after Fetzer et al.
+    Computes the residuals of focal lengths against fundamental matrices, after Fetzer et al.
 
     For a fundamental matrix ``F`` with ``x_1^T F x_0 = 0`` and calibrations of
     unit focal length that hold only the principal points,

@@ -3,12 +3,12 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 import numpy as np
-from rotation import SpecialOrthogonalMatrix
+from rotation import SpecialOrthogonalAlgebra
 
 from .parameters import RotationAveragingParameters
 from .relative_rotations import RelativeRotations
 from .result import RotationAveragingResult
-from .tangent_refinement import TangentRefinement
+from .tangent_space_refiner import TangentSpaceRotationRefiner
 
 
 @dataclass(frozen=True)
@@ -55,7 +55,7 @@ class GlobalRotationAverager:
         initializer = parameters.initialization.build(
             parameters.is_weighted, parameters.linear_solver
         )
-        refinement = TangentRefinement(
+        refiner = TangentSpaceRotationRefiner(
             l1_iterations=parameters.l1_iterations,
             l1_solver=parameters.l1_solver,
             l1_step_tolerance=parameters.l1_step_tolerance,
@@ -66,21 +66,21 @@ class GlobalRotationAverager:
             is_weighted=parameters.is_weighted,
             linear_solver=parameters.linear_solver,
         )
-        progress = refinement.refine(relative, initializer.initialize(relative))
+        refined = refiner.refine(relative, initializer.initialize(relative))
         residual_angles = (
-            SpecialOrthogonalMatrix.angles(
-                relative.residual_matrices(progress.rotations)
+            SpecialOrthogonalAlgebra.angles(
+                relative.residual_matrices(refined.rotations)
             )
             if len(relative.pairs)
             else np.zeros(0)
         )
         return RotationAveragingResult(
-            rotations=progress.rotations,
+            rotations=refined.rotations,
             component_indices=relative.graph.component_indices,
             residual_angles=np.asarray(residual_angles, dtype=np.float64),
-            l1_iterations=progress.l1_iterations,
-            l1_solver_iterations=progress.l1_solver_iterations,
-            l1_costs=progress.l1_costs,
-            irls_iterations=progress.irls_iterations,
-            is_converged=progress.is_converged,
+            l1_iterations=refined.l1_iterations,
+            l1_solver_iterations=refined.l1_solver_iterations,
+            l1_costs=refined.l1_costs,
+            irls_iterations=refined.irls_iterations,
+            is_converged=refined.is_converged,
         )

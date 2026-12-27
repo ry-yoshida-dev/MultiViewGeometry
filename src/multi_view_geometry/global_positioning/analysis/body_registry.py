@@ -5,8 +5,8 @@ from typing import cast
 import numpy as np
 from array_type import BoolArray, IntegerArray
 
-from .body_growth import BodyGrowth
 from .rigid_bodies import RigidBodies
+from .rigid_body_grower import RigidBodyGrower
 
 
 class BodyRegistry:
@@ -37,7 +37,7 @@ class BodyRegistry:
         return root
 
     def grow(
-        self, growth: BodyGrowth, seed: IntegerArray
+        self, grower: RigidBodyGrower, seed: IntegerArray
     ) -> tuple[IntegerArray, list[int]]:
         """Grow a body from the seed and return it with the bodies it took in."""
         is_member = self.is_member
@@ -53,9 +53,9 @@ class BodyRegistry:
                 pending = self._absorbed(pending, hits, absorbed)
                 reached.append(pending)
                 parts.append(pending)
-            frontier = growth.step(is_member, np.concatenate(reached))
+            frontier = grower.step(is_member, np.concatenate(reached))
             parts.append(frontier)
-        growth.reset()
+        grower.reset()
         body = np.concatenate(parts)
         is_member[body] = False
         return (body, absorbed)

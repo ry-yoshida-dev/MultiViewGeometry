@@ -9,7 +9,7 @@ from .linearization import Linearization
 
 class RefinableModel(Protocol):
     """
-    A solver whose models :class:`WeightedRefinement` can fit to weighted rows.
+    A solver whose models :class:`WeightedModelRefiner` can fit to weighted rows.
 
     Parameters are flat rows with shape (P,), or (K, P) for K models, and change
     through ``degrees_of_freedom`` local coordinates.

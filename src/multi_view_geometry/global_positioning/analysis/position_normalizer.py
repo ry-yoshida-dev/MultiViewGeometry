@@ -6,8 +6,8 @@ from array_type import BoolArray, Float64Array, IntegerArray
 from ...linear_algebra import LinearAlgebra
 
 
-class PositionGauge:
-    """The similarity gauge of positions known up to translation and scale."""
+class PositionNormalizer:
+    """Fixes the similarity gauge of positions known up to translation and scale."""
 
     @staticmethod
     def normalized(

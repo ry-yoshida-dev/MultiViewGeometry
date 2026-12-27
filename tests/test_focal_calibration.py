@@ -2,7 +2,11 @@ import numpy as np
 import pytest
 from array_type import Float64Array, IntegerArray
 
-from multi_view_geometry import EpipolarFit, FetzerResidual, FocalCalibrator
+from multi_view_geometry import (
+    EpipolarMatrixFitter,
+    FetzerResidualCalculator,
+    FocalCalibrator,
+)
 from multi_view_geometry.linear_algebra import LinearAlgebra
 
 from .multi_view_scenes import random_rotations
@@ -83,14 +87,14 @@ def _ring(
 
 def test_residuals_vanish_at_the_true_focal_lengths() -> None:
     fundamentals, pairs, principal_points, focals = _ring(12, np.random.default_rng(0))
-    coefficients = FetzerResidual.coefficients(
+    coefficients = FetzerResidualCalculator.coefficients(
         fundamentals, principal_points[pairs[:, 0]], principal_points[pairs[:, 1]]
     )
-    residuals = FetzerResidual.residuals(
+    residuals = FetzerResidualCalculator.residuals(
         coefficients, focals[pairs[:, 0]], focals[pairs[:, 1]]
     )
     np.testing.assert_allclose(residuals, 0.0, atol=1e-9)
-    shifted = FetzerResidual.residuals(
+    shifted = FetzerResidualCalculator.residuals(
         coefficients, 1.2 * focals[pairs[:, 0]], 1.2 * focals[pairs[:, 1]]
     )
     assert np.all(np.abs(shifted) > 0.1)
@@ -192,7 +196,9 @@ def test_an_inconsistent_pair_is_flagged() -> None:
     assert np.sum(~result.is_pair_consistent) <= 2
 
 
-def test_the_epipolar_fit_recovers_the_fundamental_matrix_from_wrong_rays() -> None:
+def test_the_epipolar_matrix_fitter_recovers_the_fundamental_matrix_from_wrong_rays() -> (
+    None
+):
     generator = np.random.default_rng(4)
     rotations = random_rotations(1, generator)
     center = np.array([[1.0, 0.2, -0.1]])
@@ -206,7 +212,7 @@ def test_the_epipolar_fit_recovers_the_fundamental_matrix_from_wrong_rays() -> N
     second_rays = _applied(_inverses(assumed[1:]), second_pixels)
     first_rays /= np.linalg.norm(first_rays, axis=1, keepdims=True)
     second_rays /= np.linalg.norm(second_rays, axis=1, keepdims=True)
-    matrix = EpipolarFit.fit(first_rays, second_rays)
+    matrix = EpipolarMatrixFitter.fit(first_rays, second_rays)
     # Map M through the assumed calibrations: K_j^-T M K_i^-1.
     fundamental = (
         np.swapaxes(_inverses(assumed[1:]), 1, 2)
@@ -220,10 +226,10 @@ def test_the_epipolar_fit_recovers_the_fundamental_matrix_from_wrong_rays() -> N
     fundamental *= sign / float(np.linalg.norm(fundamental))
     expected /= float(np.linalg.norm(expected))
     np.testing.assert_allclose(fundamental, expected, atol=1e-8)
-    eight = EpipolarFit.fit(first_rays[:8], second_rays[:8])
+    eight = EpipolarMatrixFitter.fit(first_rays[:8], second_rays[:8])
     np.testing.assert_allclose(np.abs(eight), np.abs(matrix), atol=1e-6)
     with pytest.raises(ValueError, match="8"):
-        _ = EpipolarFit.fit(first_rays[:7], second_rays[:7])
+        _ = EpipolarMatrixFitter.fit(first_rays[:7], second_rays[:7])
 
 
 def test_invalid_inputs_are_rejected() -> None:

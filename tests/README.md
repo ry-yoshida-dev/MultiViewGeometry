@@ -26,8 +26,8 @@ Pytest suite for the `multi_view_geometry` package. Synthetic scenes cover ordin
 | [test_rigid_body_finder.py](test_rigid_body_finder.py) | Rigid bodies from triangles, quadrilaterals, and shared nodes, and degenerate configurations |
 | [test_graph_edges.py](test_graph_edges.py) | Components and adjacency of graphs, and the linear solvers |
 | [test_robust_kernel.py](test_robust_kernel.py) | Costs and weights of the robust kernels |
-| [test_weighted_refinement.py](test_weighted_refinement.py) | Settings, weight validation, and warm starts of the refinement |
+| [test_weighted_model_refiner.py](test_weighted_model_refiner.py) | Settings, weight validation, and warm starts of the refinement |
 | [test_linear_algebra.py](test_linear_algebra.py) | Tangent bases of unit vectors |
-| [test_ray_conditioning.py](test_ray_conditioning.py) | Whitening of narrow, wide, and planar rays |
+| [test_ray_whitener.py](test_ray_whitener.py) | Whitening of narrow, wide, and planar rays |
 | [test_linearization.py](test_linearization.py) | Analytic Jacobians of every model against central differences |
 | [test_focal_calibration.py](test_focal_calibration.py) | Fetzer residuals at the true focal lengths, view graph calibration from wrong starts with held cameras and with one shared camera, undetermined focal lengths of fixating cameras, the change ratio, flagged inconsistent pairs, the epipolar fit of rays, and validation |

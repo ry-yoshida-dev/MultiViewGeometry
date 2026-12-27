@@ -3,7 +3,7 @@ from dataclasses import dataclass
 
 import numpy as np
 from array_type import BoolArray, Float64Array, IntegerArray
-from rotation import ExponentialMap, SpecialOrthogonalMatrix
+from rotation import ExponentialMap, SpecialOrthogonalAlgebra
 
 from .conftest import unit
 
@@ -47,9 +47,9 @@ def relative_rotations(
 def rotation_errors(estimates: Float64Array, truth: Float64Array) -> Float64Array:
     """Angles between rotations after the best common change of the world frame."""
     attitude = np.sum(np.swapaxes(estimates, -1, -2) @ truth, axis=0)
-    frame = SpecialOrthogonalMatrix.project_by_svd(attitude)
+    frame = SpecialOrthogonalAlgebra.project_by_svd(attitude)
     differences = np.swapaxes(estimates @ frame, -1, -2) @ truth
-    return np.asarray(SpecialOrthogonalMatrix.angles(differences), dtype=np.float64)
+    return np.asarray(SpecialOrthogonalAlgebra.angles(differences), dtype=np.float64)
 
 
 def similarity_errors(estimates: Float64Array, truth: Float64Array) -> Float64Array:

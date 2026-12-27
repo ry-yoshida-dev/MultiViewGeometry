@@ -12,10 +12,10 @@ from ..linear_algebra import LinearAlgebra
 from ..pose import Pose
 from ..pose_parameters import PoseParameters
 from ..ray_pairs import RayPairs
-from ..refinement import Linearization, WeightedRefinement
+from ..refinement import Linearization, WeightedModelRefiner
 from .epipolar_distance import EpipolarDistance
 from .epipolar_terms import EpipolarTerms
-from .essential_matrices import EssentialMatrices
+from .essential_matrix_algebra import EssentialMatrixAlgebra
 
 _LINEAR_SAMPLE_SIZE = 8
 _CONSTRAINT_SIZE = 9
@@ -37,13 +37,13 @@ class RelativePoseSolver(Solver[RayPairs, Pose], ABC):
 
     Parameters
     ----------
-    refinement : WeightedRefinement, optional
+    refinement : WeightedModelRefiner, optional
         Settings of the weighted refinement.
     distance : EpipolarDistance, default EpipolarDistance.ANGULAR
         Epipolar distance minimized by the weighted refinement.
     """
 
-    refinement: WeightedRefinement = field(default_factory=WeightedRefinement)
+    refinement: WeightedModelRefiner = field(default_factory=WeightedModelRefiner)
     distance: EpipolarDistance = EpipolarDistance.ANGULAR
 
     @property
@@ -174,7 +174,7 @@ class RelativePoseSolver(Solver[RayPairs, Pose], ABC):
         # puts in front of both cameras.
         first = samples[..., :3]
         second = samples[..., 3:]
-        constraints = EssentialMatrices.constraint_rows(first, second)
+        constraints = EssentialMatrixAlgebra.constraint_rows(first, second)
         if samples.shape[-2] < _CONSTRAINT_SIZE:
             # Eight rows have one null vector whatever their weights.
             orthogonal, _ = np.linalg.qr(
@@ -186,7 +186,7 @@ class RelativePoseSolver(Solver[RayPairs, Pose], ABC):
             triangular = np.linalg.qr(weighted, mode="r")
             _, _, right = LinearAlgebra.svd(triangular)
             null_vectors = right[..., -1, :]
-        rotations, translations, fractions = EssentialMatrices.best_decompositions(
+        rotations, translations, fractions = EssentialMatrixAlgebra.best_decompositions(
             null_vectors.reshape(-1, 3, 3), first, second, weights
         )
         return (PoseParameters.pack(rotations, translations), fractions)
@@ -215,7 +215,7 @@ class RelativePoseSolver(Solver[RayPairs, Pose], ABC):
         Float64Array
             Poses with shape (K', 12), K' at most K.
         """
-        rotations, translations, is_kept = EssentialMatrices.front_poses(
+        rotations, translations, is_kept = EssentialMatrixAlgebra.front_poses(
             matrices,
             samples[sample_indices, :, :3],
             samples[sample_indices, :, 3:],

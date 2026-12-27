@@ -7,7 +7,7 @@ import numpy as np
 
 from ..constraints import AlignmentConstraints
 from ..estimator import SimilarityEstimator
-from ..gauss_newton import SimilarityGaussNewton
+from ..gauss_newton_refiner import GaussNewtonSimilarityRefiner
 from ..point_correspondences import PointCorrespondences
 from ..transform import Similarity
 from ..transforms import Similarities
@@ -24,7 +24,7 @@ class MahalanobisSimilarityEstimator(SimilarityEstimator):
     when each target is Gaussian with information ``Ωᵢ``: a GPS height half as
     accurate as its position, or a fix without height, pulls the solution only as
     much as it deserves. No closed form exists for anisotropic weights, so
-    `SimilarityGaussNewton` refines the start of the closed form, whose re-solves
+    `GaussNewtonSimilarityRefiner` refines the start of the closed form, whose re-solves
     head for the same maximum likelihood, so any set of pairs whose information
     determines the transform can be solved, such as two full control points with
     several horizontal-only ones, or levelled heights without positions. When the
@@ -32,7 +32,7 @@ class MahalanobisSimilarityEstimator(SimilarityEstimator):
     Gauss-Newton finishes it. For isotropic information it returns the closed-form
     solution.
 
-    The Levenberg-Marquardt of `WeightedRefinement` is not used: it fits
+    The Levenberg-Marquardt of `WeightedModelRefiner` is not used: it fits
     scalar-weighted rows of sample consensus from several minimal-sample starts,
     while this fit has one start, already near the optimum; its damping regularizes
     a singular normal matrix silently, while this estimator must report that the
@@ -49,7 +49,7 @@ class MahalanobisSimilarityEstimator(SimilarityEstimator):
         Largest number of Gauss-Newton steps.
     decrement_tolerance : float, default 1e-6
         Largest Newton decrement at convergence, in standard deviations of the
-        estimate (see `SimilarityGaussNewton`).
+        estimate (see `GaussNewtonSimilarityRefiner`).
     condition_limit : float, default 1e12
         Largest condition number of the normal matrix after Jacobi equilibration,
         which removes the disparity of units between rotation, scale, and
@@ -71,20 +71,20 @@ class MahalanobisSimilarityEstimator(SimilarityEstimator):
 
     def __post_init__(self) -> None:
         """Validate the settings."""
-        _ = self.refinement
+        _ = self.refiner
 
     @property
-    def refinement(self) -> SimilarityGaussNewton:
+    def refiner(self) -> GaussNewtonSimilarityRefiner:
         """
         Return the Gauss-Newton of these settings.
 
         Returns
         -------
-        SimilarityGaussNewton
+        GaussNewtonSimilarityRefiner
             Refinement with ``max_iterations``, ``decrement_tolerance``, and
             ``condition_limit``.
         """
-        return SimilarityGaussNewton(
+        return GaussNewtonSimilarityRefiner(
             self.max_iterations, self.decrement_tolerance, self.condition_limit
         )
 
@@ -115,7 +115,7 @@ class MahalanobisSimilarityEstimator(SimilarityEstimator):
             Gauss-Newton has not converged within ``max_iterations``.
         """
         initial = self.initializer.initial_transform(correspondences, constraints)
-        similarities, is_determined, is_converged = self.refinement.refine(
+        similarities, is_determined, is_converged = self.refiner.refine(
             correspondences.source[np.newaxis],
             correspondences.target[np.newaxis],
             correspondences.information[np.newaxis],

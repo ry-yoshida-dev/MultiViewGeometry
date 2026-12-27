@@ -10,11 +10,11 @@ from ...linear_algebra import LinearAlgebra
 from ...linear_systems import LinearSystemSolver
 from ...robust import RobustKernel
 from ..direction_graph import DirectionGraph
-from .block_laplacian import BlockLaplacian
+from .block_laplacian import BlockLaplacianSolver
 from .direction_residual_function import DirectionResidualFunction
 from .direction_solution import DirectionSolution
 from .direction_step import DirectionStep
-from .measurement_rejection import MeasurementRejection
+from .measurement_rejector import MeasurementRejector
 
 INITIAL_TRUST_RADIUS = 1e4
 """Initial trust region radius, the inverse of the first damping; Ceres' default."""
@@ -101,7 +101,7 @@ class DirectionSolver:
         Solver of the reduced systems; an iterative one solves each step to its
         forcing tolerance, and the solution is not converged if a step's solve
         did not reach it.
-    rejection : MeasurementRejection | None
+    rejection : MeasurementRejector | None
         Measurements that leave the solve while they stay inconsistent with
         it; None keeps every measurement, as GLOMAP does.
     """
@@ -114,7 +114,7 @@ class DirectionSolver:
     gradient_tolerance: float
     is_scale_projected: bool
     linear_solver: LinearSystemSolver
-    rejection: MeasurementRejection | None
+    rejection: MeasurementRejector | None
 
     def solve(
         self, graph: DirectionGraph, positions: Float64Array, scales: Float64Array
@@ -144,12 +144,12 @@ class DirectionSolver:
         rather than its iteration limit, a vanishing trust region, or an
         inexact linear solve; with outliers and without rejection this rarely
         happens within GLOMAP's 100 steps, since points keep sliding away (see
-        :class:`MeasurementRejection`).
+        :class:`MeasurementRejector`).
         """
         is_fixed_node = graph.fixed_nodes()
         is_active = graph.edges.degrees > 0
         is_fixed_scale = self.fixed_scales(graph)
-        laplacian = BlockLaplacian.from_graph(graph, self.linear_solver)
+        laplacian_solver = BlockLaplacianSolver.from_graph(graph, self.linear_solver)
         current_positions = positions.copy()
         current_scales = self._projected(
             graph, current_positions, scales, is_fixed_scale
@@ -165,7 +165,7 @@ class DirectionSolver:
         is_solved = True
         while iterations < self.max_iterations and not is_converged:
             step = self.step(
-                laplacian,
+                laplacian_solver,
                 current_positions,
                 current_scales,
                 1.0 / radius,
@@ -301,7 +301,7 @@ class DirectionSolver:
 
     def step(
         self,
-        laplacian: BlockLaplacian,
+        laplacian_solver: BlockLaplacianSolver,
         positions: Float64Array,
         scales: Float64Array,
         damping: float,
@@ -314,7 +314,7 @@ class DirectionSolver:
 
         Parameters
         ----------
-        laplacian : BlockLaplacian
+        laplacian_solver : BlockLaplacianSolver
             Solver of the reduced systems of the graph.
         positions : Float64Array
             Positions of all nodes, (node_count, 3).
@@ -330,7 +330,7 @@ class DirectionSolver:
             Weight of each measurement, (E,), zero for those left out; the
             graph's weights if None.
         """
-        graph = laplacian.graph
+        graph = laplacian_solver.graph
         sources, targets = graph.sources, graph.targets
         node_count = graph.node_count
         differences = positions[targets] - positions[sources]
@@ -364,7 +364,7 @@ class DirectionSolver:
         shifted = (inverse * scale_gradients)[:, np.newaxis] * couplings
         position_gradients = graph.scatter(target_gradients)
         gradients = graph.scatter(target_gradients - shifted)
-        solution = laplacian.solve(
+        solution = laplacian_solver.solve(
             blocks, damping * node_diagonal, -gradients, is_fixed_node, is_inexact=True
         )
         position_steps = solution.values

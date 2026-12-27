@@ -14,5 +14,5 @@ Pose of a calibrated camera from rays toward known points, as a sample consensus
 | [triangle_depth_solvers/](triangle_depth_solvers/README.md) | Lambda Twist and Grunert depth solvers |
 | [sample_triangles.py](sample_triangles.py) | `SampleTriangles`: cosines, chords, and squared sides of minimal samples |
 | [law_of_cosines.py](law_of_cosines.py) | `LawOfCosines`: residuals and Newton refinement of the depths in the chord form |
-| [three_point_alignment.py](three_point_alignment.py) | `ThreePointAlignment`: the pose that maps three points onto their camera points, without a decomposition |
+| [three_point_aligner.py](three_point_aligner.py) | `ThreePointAligner`: the pose that maps three points onto their camera points, without a decomposition |
 | [reprojection_angle_residual_calculator.py](reprojection_angle_residual_calculator.py) | `ReprojectionAngleResidualCalculator`: angle between each ray and the ray toward its point |

@@ -8,7 +8,7 @@ import scipy.sparse as sparse
 from array_type import Float64Array, IntegerArray
 from scipy.sparse import csgraph
 
-from .measurement_indices import MeasurementIndices
+from .measurement_index_validator import MeasurementIndexValidator
 
 
 @dataclass(frozen=True, eq=False)
@@ -41,7 +41,9 @@ class GraphEdges:
             raise ValueError(
                 f"Invalid node count: must not be negative, got {self.node_count}."
             )
-        pairs = MeasurementIndices.validated(self.pairs, "edges", self.node_count, 2)
+        pairs = MeasurementIndexValidator.validated(
+            self.pairs, "edges", self.node_count, 2
+        )
         if np.any(np.equal(pairs[:, 0], pairs[:, 1])):
             raise ValueError("Invalid edges: must join two different nodes.")
         pairs.setflags(write=False)

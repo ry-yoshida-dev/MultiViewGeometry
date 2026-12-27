@@ -12,11 +12,11 @@ from ..point_rays import PointRays
 from ..pose import Pose
 from ..pose_parameters import PoseParameters
 from ..ray_angles import RayAngles
-from ..refinement import Linearization, WeightedRefinement
+from ..refinement import Linearization, WeightedModelRefiner
 from .law_of_cosines import LawOfCosines
 from .p3p_method import P3PMethod
 from .sample_triangles import SampleTriangles
-from .three_point_alignment import ThreePointAlignment
+from .three_point_aligner import ThreePointAligner
 from .triangle_depth_solver import TriangleDepthSolver
 from .triangle_depth_solvers import (
     GrunertTriangleDepthSolver,
@@ -47,7 +47,7 @@ class P3PSolver(Solver[PointRays, Pose]):
 
     Parameters
     ----------
-    refinement : WeightedRefinement, optional
+    refinement : WeightedModelRefiner, optional
         Settings of the weighted refinement.
     method : P3PMethod, default P3PMethod.LAMBDA_TWIST
         How candidate depths are found.
@@ -60,7 +60,7 @@ class P3PSolver(Solver[PointRays, Pose]):
         If the number of depth iterations is negative.
     """
 
-    refinement: WeightedRefinement = field(default_factory=WeightedRefinement)
+    refinement: WeightedModelRefiner = field(default_factory=WeightedModelRefiner)
     method: P3PMethod = P3PMethod.LAMBDA_TWIST
     depth_iterations: int = 5
 
@@ -144,7 +144,7 @@ class P3PSolver(Solver[PointRays, Pose]):
             np.max(np.abs(residuals), axis=-1), _RESIDUAL_TOLERANCE * scales
         )
         sample_indices, root_indices = np.nonzero(is_kept)
-        return ThreePointAlignment.poses(
+        return ThreePointAligner.poses(
             triangles.rays[sample_indices],
             triangles.points[sample_indices],
             depths[sample_indices, root_indices],

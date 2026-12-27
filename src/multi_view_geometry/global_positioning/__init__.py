@@ -1,10 +1,10 @@
 from .analysis import (
     DirectionSpread,
-    ParallelRigidity,
-    PositionGauge,
+    PositionNormalizer,
     PositionsAssembler,
     RigidBodies,
     RigidBodyFinder,
+    RigidComponentFinder,
     RigidComponents,
 )
 from .constraint_builder import ConstraintBuilder
@@ -34,21 +34,21 @@ from .relative_directions import RelativeDirections
 from .result import GlobalPositions
 from .solver import (
     BataDirectionResidualFunction,
-    BlockLaplacian,
+    BlockLaplacianSolver,
     DirectionResidual,
     DirectionResidualFunction,
     DirectionSolution,
     DirectionSolver,
     DirectionStep,
     LudDirectionResidualFunction,
-    MeasurementRejection,
+    MeasurementRejector,
     RejectionScope,
     SchurPattern,
 )
 
 __all__ = [
     "BataDirectionResidualFunction",
-    "BlockLaplacian",
+    "BlockLaplacianSolver",
     "CameraConstraintBuilder",
     "ConstraintBuilder",
     "ConstraintGraph",
@@ -66,13 +66,13 @@ __all__ = [
     "GlobalPositions",
     "LinearPositionInitializer",
     "LudDirectionResidualFunction",
-    "MeasurementRejection",
+    "MeasurementRejector",
     "RejectionScope",
     "ObservationRays",
-    "ParallelRigidity",
+    "RigidComponentFinder",
     "PointAndCameraConstraintBuilder",
     "PointConstraintBuilder",
-    "PositionGauge",
+    "PositionNormalizer",
     "PositionInitializationMethod",
     "PositionInitializer",
     "PositioningMeasurements",

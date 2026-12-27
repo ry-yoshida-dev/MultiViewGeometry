@@ -1,21 +1,21 @@
 from .body_constraints import BodyConstraints
-from .body_growth import BodyGrowth
 from .body_registry import BodyRegistry
 from .direction_spread import DirectionSpread
-from .parallel_rigidity import ParallelRigidity
-from .position_gauge import PositionGauge
+from .position_normalizer import PositionNormalizer
 from .positions_assembler import PositionsAssembler
 from .rigid_bodies import RigidBodies
 from .rigid_body_finder import RigidBodyFinder
+from .rigid_body_grower import RigidBodyGrower
+from .rigid_component_finder import RigidComponentFinder
 from .rigid_components import RigidComponents
 
 __all__ = [
     "BodyConstraints",
-    "BodyGrowth",
+    "RigidBodyGrower",
     "BodyRegistry",
     "DirectionSpread",
-    "ParallelRigidity",
-    "PositionGauge",
+    "RigidComponentFinder",
+    "PositionNormalizer",
     "PositionsAssembler",
     "RigidBodies",
     "RigidBodyFinder",

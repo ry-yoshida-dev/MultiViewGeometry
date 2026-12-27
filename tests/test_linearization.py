@@ -17,7 +17,7 @@ from multi_view_geometry import (
     RefinableModel,
     TriangulationSolver,
     ViewRays,
-    WeightedRefinement,
+    WeightedModelRefiner,
 )
 from multi_view_geometry.pose_parameters import PoseParameters
 
@@ -25,8 +25,8 @@ from .conftest import add_noise, random_rotation, two_view_scene, unit
 
 SIGMA = 1.0 / 200.0
 Problem = Callable[[], tuple[Float64Array, Float64Array]]
-ANALYTIC = WeightedRefinement(derivative=DerivativeMethod.ANALYTIC)
-NUMERIC = WeightedRefinement(derivative=DerivativeMethod.CENTRAL_DIFFERENCE)
+ANALYTIC = WeightedModelRefiner(derivative=DerivativeMethod.ANALYTIC)
+NUMERIC = WeightedModelRefiner(derivative=DerivativeMethod.CENTRAL_DIFFERENCE)
 
 
 def relative_problem() -> tuple[Float64Array, Float64Array]:
@@ -113,8 +113,8 @@ def test_both_derivatives_refine_to_the_same_solution(
     parameters, rows = problem()
     weights = np.ones(len(rows))
     solutions = [
-        refinement.solve(model, rows, weights, initial=parameters)
-        for refinement in (ANALYTIC, NUMERIC)
+        refiner.solve(model, rows, weights, initial=parameters)
+        for refiner in (ANALYTIC, NUMERIC)
     ]
     assert solutions[0] is not None
     assert solutions[1] is not None

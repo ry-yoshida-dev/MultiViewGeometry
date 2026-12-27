@@ -4,18 +4,18 @@ import numpy as np
 from array_type import Float64Array
 
 from ..linear_algebra import LinearAlgebra
-from ..ray_conditioning import RayConditioning
+from ..ray_whitener import RayWhitener
 
 
-class EpipolarFit:
+class EpipolarMatrixFitter:
     """
-    Rank-two epipolar matrix of corresponding rays, by the normalized eight-point method.
+    Fits the rank-two epipolar matrix of corresponding rays, by the normalized eight-point method.
 
     Unlike an essential matrix, the fit does not force two equal singular
     values, so rays computed with wrong focal lengths still give the matrix
     that their pixels satisfy: mapped through the calibrations used, it is the
     fundamental matrix that :class:`FocalCalibrator` needs. The rays are whitened
-    first (:class:`RayConditioning`), Hartley's normalization on the sphere, and
+    first (:class:`RayWhitener`), Hartley's normalization on the sphere, and
     the smallest singular value of the fit is set to zero.
     """
 
@@ -42,10 +42,8 @@ class EpipolarFit:
                 f"Invalid rays: need at least 8 pairs, got {len(first_rays)}."
             )
         weights = np.ones((1, len(first_rays)))
-        first_transform, _ = RayConditioning.whitening(first_rays[np.newaxis], weights)
-        second_transform, _ = RayConditioning.whitening(
-            second_rays[np.newaxis], weights
-        )
+        first_transform, _ = RayWhitener.whitening(first_rays[np.newaxis], weights)
+        second_transform, _ = RayWhitener.whitening(second_rays[np.newaxis], weights)
         first = (first_rays @ np.swapaxes(first_transform, 1, 2)).reshape(-1, 3)
         second = (second_rays @ np.swapaxes(second_transform, 1, 2)).reshape(-1, 3)
         rows = np.reshape(second[:, :, np.newaxis] * first[:, np.newaxis, :], (-1, 9))

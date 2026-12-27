@@ -6,7 +6,7 @@ from typing import override
 import numpy as np
 import scipy.sparse as sparse
 from array_type import Float64Array, IntegerArray
-from rotation import SpecialOrthogonalMatrix
+from rotation import SpecialOrthogonalAlgebra
 
 from ...linear_systems import AutomaticLinearSystemSolver, LinearSystemSolver
 from ..relative_rotations import RelativeRotations
@@ -70,7 +70,7 @@ class ChordalRotationInitializer(RotationInitializer):
         solutions = self.linear_solver.solve(
             free_matrix, np.asarray(right_hand_sides, dtype=np.float64)
         ).values
-        rotations[free] = SpecialOrthogonalMatrix.project_by_svd(
+        rotations[free] = SpecialOrthogonalAlgebra.project_by_svd(
             solutions.reshape(len(free), 3, 3)
         )
         return rotations

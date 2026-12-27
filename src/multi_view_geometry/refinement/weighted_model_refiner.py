@@ -17,7 +17,7 @@ _CONVERGENCE = 1e-12
 
 
 @dataclass(frozen=True)
-class WeightedRefinement:
+class WeightedModelRefiner:
     """
     Fit a model to weighted rows, as sample consensus refinement requires.
 

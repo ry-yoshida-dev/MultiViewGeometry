@@ -15,7 +15,7 @@ from multi_view_geometry import (
     GlobalPositions,
     HuberRobustKernel,
     LinearPositionInitializer,
-    MeasurementRejection,
+    MeasurementRejector,
     ObservationRays,
     PointAndCameraConstraintBuilder,
     PositioningMeasurements,
@@ -28,12 +28,12 @@ from multi_view_geometry import (
 )
 from multi_view_geometry.global_positioning import (
     BataDirectionResidualFunction,
-    BlockLaplacian,
+    BlockLaplacianSolver,
     DirectionGraph,
     DirectionSolver,
     DirectionSpread,
-    ParallelRigidity,
-    PositionGauge,
+    PositionNormalizer,
+    RigidComponentFinder,
 )
 from multi_view_geometry.linear_algebra import LinearAlgebra
 
@@ -485,7 +485,7 @@ def test_spread_is_the_angle_between_two_directions() -> None:
 def test_gauge_leaves_coincident_cameras_unscaled() -> None:
     centers = np.array([[1.0, 2.0, 3.0], [1.0, 2.0, 3.0]])
     points = np.array([[2.0, 2.0, 3.0]])
-    moved_centers, moved_points, factors = PositionGauge.normalized(
+    moved_centers, moved_points, factors = PositionNormalizer.normalized(
         centers, points, np.array([0, 0]), np.array([0]), np.array([True, True])
     )
     np.testing.assert_allclose(moved_centers, 0.0)
@@ -563,13 +563,15 @@ def _small_problem(
 
 def test_the_predicted_decrease_matches_the_cost_for_short_steps() -> None:
     solver, graph, positions, scales = _small_problem(17)
-    laplacian = BlockLaplacian.from_graph(graph, AutomaticLinearSystemSolver())
+    laplacian_solver = BlockLaplacianSolver.from_graph(
+        graph, AutomaticLinearSystemSolver()
+    )
     is_fixed_node = graph.fixed_nodes()
     is_fixed_scale = solver.fixed_scales(graph)
     cost = solver.cost(graph, positions, scales)
     for damping in (1e4, 1e6):
         step = solver.step(
-            laplacian, positions, scales, damping, is_fixed_node, is_fixed_scale
+            laplacian_solver, positions, scales, damping, is_fixed_node, is_fixed_scale
         )
         actual = cost - solver.cost(
             graph, positions + step.positions, scales + step.scales
@@ -580,10 +582,14 @@ def test_the_predicted_decrease_matches_the_cost_for_short_steps() -> None:
 
 def test_the_gradient_norm_matches_finite_differences() -> None:
     solver, graph, positions, scales = _small_problem(18)
-    laplacian = BlockLaplacian.from_graph(graph, AutomaticLinearSystemSolver())
+    laplacian_solver = BlockLaplacianSolver.from_graph(
+        graph, AutomaticLinearSystemSolver()
+    )
     is_fixed_node = graph.fixed_nodes()
     is_fixed_scale = solver.fixed_scales(graph)
-    step = solver.step(laplacian, positions, scales, 1.0, is_fixed_node, is_fixed_scale)
+    step = solver.step(
+        laplacian_solver, positions, scales, 1.0, is_fixed_node, is_fixed_scale
+    )
     epsilon = 1e-6
     gradients: list[float] = []
     for node in np.flatnonzero(~is_fixed_node):
@@ -758,9 +764,9 @@ def _strip(count: int, lateral: float, seed: int) -> tuple[np.ndarray, Direction
 def _rigid_labels(
     graph: DirectionGraph,
     positions: np.ndarray,
-    rigidity: ParallelRigidity | None = None,
+    rigidity: RigidComponentFinder | None = None,
 ) -> np.ndarray:
-    analysis = rigidity if rigidity is not None else ParallelRigidity()
+    analysis = rigidity if rigidity is not None else RigidComponentFinder()
     return analysis.components(graph, positions, math.radians(1.0)).labels
 
 
@@ -778,17 +784,17 @@ def test_parallel_rigidity_of_lines_and_the_size_limit() -> None:
     line = positions.copy()
     line[:, 1:] = 0.0
     assert len(np.unique(_rigid_labels(graph, line))) > 600 // 3
-    limited = ParallelRigidity(max_dense_size=10)
+    limited = RigidComponentFinder(max_dense_size=10)
     components = limited.components(graph, line, math.radians(1.0))
     assert not components.is_exact
     np.testing.assert_array_equal(components.labels, np.arange(600))
     assert limited.components(graph, positions, math.radians(1.0)).is_exact
     with pytest.raises(ValueError, match="tolerance"):
-        _ = ParallelRigidity(tolerance=0.0)
+        _ = RigidComponentFinder(tolerance=0.0)
     with pytest.raises(ValueError, match="pivot_tolerance"):
-        _ = ParallelRigidity(pivot_tolerance=1.0)
+        _ = RigidComponentFinder(pivot_tolerance=1.0)
     with pytest.raises(ValueError, match="max_dense_size"):
-        _ = ParallelRigidity(max_dense_size=-1)
+        _ = RigidComponentFinder(max_dense_size=-1)
 
 
 def _linked_blocks(
@@ -928,7 +934,7 @@ def test_ray_scope_drops_the_outlier_rather_than_the_point() -> None:
 
     def unused(scope: RejectionScope) -> tuple[int, int]:
         result = GlobalPositioner(
-            GlobalPositioningParameters(rejection=MeasurementRejection(scope=scope))
+            GlobalPositioningParameters(rejection=MeasurementRejector(scope=scope))
         ).position(observations)
         is_used = ~np.isnan(result.observation_scales)
         return (
@@ -953,7 +959,7 @@ def test_rejection_keeps_points_from_escaping_along_outlier_rays() -> None:
     )
 
     def solved(
-        rejection: MeasurementRejection | None, iterations: int
+        rejection: MeasurementRejector | None, iterations: int
     ) -> tuple[float, int]:
         result = GlobalPositioner(
             GlobalPositioningParameters(
@@ -967,14 +973,14 @@ def test_rejection_keeps_points_from_escaping_along_outlier_rays() -> None:
         return (float(np.max(errors)), int(np.sum(distances > 100.0)))
 
     kept_error, kept_escaped = solved(None, 300)
-    error, escaped = solved(MeasurementRejection(), 100)
-    long_error, long_escaped = solved(MeasurementRejection(), 300)
+    error, escaped = solved(MeasurementRejector(), 100)
+    long_error, long_escaped = solved(MeasurementRejector(), 300)
     # Measured: 80 points beyond 100 radii and an error of 0.24 without
     # rejection; 1 point, triangulated after leaving the solve, and 0.013 with it.
     assert kept_escaped >= 40
     assert max(escaped, long_escaped) <= 2
     assert max(error, long_error) < 0.1 * kept_error
     with pytest.raises(ValueError, match="max_angle"):
-        _ = MeasurementRejection(max_angle=0.0)
+        _ = MeasurementRejector(max_angle=0.0)
     with pytest.raises(ValueError, match="step_count"):
-        _ = MeasurementRejection(step_count=0)
+        _ = MeasurementRejector(step_count=0)

@@ -1,21 +1,21 @@
+from .algebra import HomographyAlgebra
 from .decomposer import HomographyDecomposer
-from .decomposition import HomographyDecomposition
 from .decomposition_method import HomographyDecompositionMethod
 from .distance import HomographyDistance
-from .matrices import HomographyMatrices
-from .matrix import HomographyMatrix
+from .matrix import RayHomography
 from .planar_pose import PlanarPose
 from .planar_poses import PlanarPoses
+from .pose_extractor import HomographyPoseExtractor
 from .residual_calculator import HomographyResidualCalculator
 from .solver import HomographySolver
 
 __all__ = [
     "HomographyDecomposer",
-    "HomographyDecomposition",
+    "HomographyPoseExtractor",
     "HomographyDecompositionMethod",
     "HomographyDistance",
-    "HomographyMatrices",
-    "HomographyMatrix",
+    "HomographyAlgebra",
+    "RayHomography",
     "HomographyResidualCalculator",
     "HomographySolver",
     "PlanarPose",

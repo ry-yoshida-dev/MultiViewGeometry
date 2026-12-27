@@ -3,7 +3,7 @@ from __future__ import annotations
 import numpy.typing as npt
 from array_type import Float64Array
 
-from ..directions import Directions
+from ..direction_normalizer import DirectionNormalizer
 from .ray_groups import RayGroups
 
 
@@ -47,6 +47,6 @@ class TriangulationAngles:
             the indices do not have shape (O,), are not non-negative integers, or
             reach the point count.
         """
-        units = Directions.unit(directions, "directions")
+        units = DirectionNormalizer.unit(directions, "directions")
         groups = RayGroups.from_point_indices(point_indices, len(units), point_count)
         return groups.largest_angles(units)

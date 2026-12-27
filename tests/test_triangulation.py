@@ -13,7 +13,7 @@ from multi_view_geometry import (
     TriangulationSolver,
     ViewRays,
 )
-from multi_view_geometry.triangulation import RayGroups, RayPairIntersection
+from multi_view_geometry.triangulation import RayGroups, RayPairTriangulator
 
 from .conftest import add_noise, unit
 
@@ -175,7 +175,7 @@ def test_two_ray_methods_rank_by_angular_cost() -> None:
     _, centers, directions = far_and_near_pairs(2000, 5)
     costs: dict[TriangulationMethod, float] = {}
     for method in TriangulationMethod:
-        estimates, is_valid = RayPairIntersection.points(
+        estimates, is_valid = RayPairTriangulator.points(
             centers[:, 0], directions[:, 0], centers[:, 1], directions[:, 1], method
         )
         errors = angular_errors(estimates[:, np.newaxis], centers, directions)

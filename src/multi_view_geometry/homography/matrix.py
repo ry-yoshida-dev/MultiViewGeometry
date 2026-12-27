@@ -6,12 +6,12 @@ import numpy as np
 import numpy.typing as npt
 from array_type import Float64Array
 
-from ..directions import Directions
+from ..direction_normalizer import DirectionNormalizer
 from ..linear_algebra import LinearAlgebra
 
 
 @dataclass(frozen=True, eq=False)
-class HomographyMatrix:
+class RayHomography:
     """
     Homography ``f2 ~ H f1`` between the rays of two calibrated cameras.
 
@@ -50,7 +50,7 @@ class HomographyMatrix:
         object.__setattr__(self, "matrix", matrix)
 
     @classmethod
-    def from_parameters(cls, parameters: Float64Array) -> HomographyMatrix:
+    def from_parameters(cls, parameters: Float64Array) -> RayHomography:
         """Create a homography from a parameter row ``H.ravel()`` with shape (9,)."""
         return cls(matrix=parameters.reshape(3, 3))
 
@@ -106,9 +106,9 @@ class HomographyMatrix:
         return self.baseline_ratio <= tolerance
 
     @property
-    def inverse(self) -> HomographyMatrix:
+    def inverse(self) -> RayHomography:
         """Return the homography from the second camera's rays to the first's."""
-        return HomographyMatrix(matrix=np.linalg.inv(self.matrix))
+        return RayHomography(matrix=np.linalg.inv(self.matrix))
 
     def transfer(self, rays: npt.ArrayLike) -> Float64Array:
         """
@@ -119,7 +119,7 @@ class HomographyMatrix:
         ValueError
             If the rays do not have shape (N, 3) or are not finite.
         """
-        array = Directions.vectors(rays, "rays")
+        array = DirectionNormalizer.vectors(rays, "rays")
         mapped = array @ self.matrix.T
         with np.errstate(divide="ignore", invalid="ignore"):
             return mapped / LinearAlgebra.norms(mapped)[:, np.newaxis]

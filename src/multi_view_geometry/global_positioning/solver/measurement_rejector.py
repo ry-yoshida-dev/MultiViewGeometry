@@ -15,9 +15,9 @@ from .rejection_scope import RejectionScope
 
 
 @dataclass(frozen=True)
-class MeasurementRejection:
+class MeasurementRejector:
     """
-    Rays to points that leave a positioning solve while they stay inconsistent with it.
+    Rejects rays to points from a positioning solve while they stay inconsistent with it.
 
     The positioning cost is bounded per measurement, and the cost keeps
     decreasing as points slide far away, where their rays turn nearly parallel

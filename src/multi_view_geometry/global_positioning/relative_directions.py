@@ -6,9 +6,9 @@ from typing import cast
 import numpy as np
 from array_type import BoolArray, Float64Array, IntegerArray
 
-from ..directions import Directions
+from ..direction_normalizer import DirectionNormalizer
 from ..graph_edges import GraphEdges
-from ..measurement_weights import MeasurementWeights
+from ..measurement_weight_validator import MeasurementWeightValidator
 
 
 @dataclass(frozen=True, eq=False)
@@ -50,9 +50,9 @@ class RelativeDirections:
         directions = (
             np.zeros((0, 3))
             if graph.count == 0 and np.size(self.directions) == 0
-            else Directions.unit(self.directions, "directions", graph.count)
+            else DirectionNormalizer.unit(self.directions, "directions", graph.count)
         )
-        weights = MeasurementWeights.validated(self.weights, graph.count)
+        weights = MeasurementWeightValidator.validated(self.weights, graph.count)
         for array in (directions, weights):
             array.setflags(write=False)
         object.__setattr__(self, "pairs", graph.pairs)

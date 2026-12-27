@@ -8,7 +8,7 @@ from array_type import Float64Array
 _EIGENVALUE_FLOOR = 1e-12
 
 
-class RayConditioning:
+class RayWhitener:
     """
     Whitening of batches of rays, the conditioning of linear solvers on the sphere.
 

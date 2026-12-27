@@ -8,7 +8,7 @@ from array_type import Float64Array
 from ..linear_algebra import LinearAlgebra
 from ..pose_parameters import PoseParameters
 from .epipolar_distance import EpipolarDistance
-from .essential_matrices import EssentialMatrices
+from .essential_matrix_algebra import EssentialMatrixAlgebra
 
 
 @dataclass(frozen=True, eq=False)
@@ -45,10 +45,10 @@ class EpipolarTerms:
         rotations = PoseParameters.rotations(parameters)
         translations = PoseParameters.translations(parameters)
         units = translations / LinearAlgebra.norms(translations)[:, np.newaxis]
-        matrices = EssentialMatrices.from_poses(rotations, units)
+        matrices = EssentialMatrixAlgebra.from_poses(rotations, units)
         first = rows[:, :3]
         second = rows[:, 3:]
-        products = EssentialMatrices.constraint_rows(first, second)
+        products = EssentialMatrixAlgebra.constraint_rows(first, second)
         errors = matrices.reshape(-1, 9) @ products.T
         first_cosines = np.squeeze(units[:, np.newaxis, :] @ rotations, 1) @ first.T
         second_cosines = units @ second.T

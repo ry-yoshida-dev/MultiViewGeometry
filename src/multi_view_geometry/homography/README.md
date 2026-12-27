@@ -12,9 +12,9 @@ Homographies between the rays of two calibrated cameras, for planar scenes and p
 | [residual_calculator.py](residual_calculator.py) | `HomographyResidualCalculator`: angular distance of ray pairs to a homography |
 | [distance.py](distance.py) | `HomographyDistance`: Sampson or transfer distance, with their trade-offs |
 | [transfer.py](transfer.py) | `HomographyTransfer`: distances by bilinear forms, residual vectors, and their exact Jacobians |
-| [matrices.py](matrices.py) | `HomographyMatrices`: projective-basis solutions, sample spreads, constraint rows, orientation, and tangents |
-| [matrix.py](matrix.py) | `HomographyMatrix`: an oriented homography with its baseline ratio, transfer, and inverse |
-| [decomposition.py](decomposition.py) | `HomographyDecomposition`: physically valid poses of a homography, or its pure rotation |
+| [algebra.py](algebra.py) | `HomographyAlgebra`: projective-basis solutions, sample spreads, constraint rows, orientation, and tangents |
+| [matrix.py](matrix.py) | `RayHomography`: an oriented homography with its baseline ratio, transfer, and inverse |
+| [pose_extractor.py](pose_extractor.py) | `HomographyPoseExtractor`: physically valid poses of a homography, or its pure rotation |
 | [decomposition_method.py](decomposition_method.py) | `HomographyDecompositionMethod`: Faugeras or Malis and Vargas, with their trade-offs |
 | [decomposer.py](decomposer.py) | `HomographyDecomposer`: interface of the decomposition methods |
 | [decomposers/](decomposers/README.md) | Faugeras and Malis-Vargas decomposers |

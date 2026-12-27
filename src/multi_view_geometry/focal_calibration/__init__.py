@@ -1,6 +1,11 @@
 from .calibrator import FocalCalibrator
-from .epipolar_fit import EpipolarFit
-from .fetzer_residual import FetzerResidual
+from .epipolar_matrix_fitter import EpipolarMatrixFitter
+from .fetzer_residual_calculator import FetzerResidualCalculator
 from .result import FocalCalibrationResult
 
-__all__ = ["EpipolarFit", "FetzerResidual", "FocalCalibrationResult", "FocalCalibrator"]
+__all__ = [
+    "EpipolarMatrixFitter",
+    "FetzerResidualCalculator",
+    "FocalCalibrationResult",
+    "FocalCalibrator",
+]

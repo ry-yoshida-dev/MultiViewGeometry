@@ -7,8 +7,8 @@ from ..linear_algebra import LinearAlgebra
 from ..pose_parameters import PoseParameters
 
 
-class ThreePointAlignment:
-    """Rigid transform carrying three world points onto three camera points."""
+class ThreePointAligner:
+    """Computes the rigid transform carrying three world points onto three camera points."""
 
     @staticmethod
     def poses(

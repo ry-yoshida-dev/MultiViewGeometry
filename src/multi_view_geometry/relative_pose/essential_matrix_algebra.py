@@ -15,8 +15,8 @@ _ESSENTIAL_VALUES: Float64Array = np.array(
 ) / math.sqrt(2.0)
 
 
-class EssentialMatrices:
-    """Essential matrices ``E = [t]x R`` of relative poses, for batches of rays."""
+class EssentialMatrixAlgebra:
+    """Operations on essential matrices ``E = [t]x R`` of relative poses, for batches of rays."""
 
     @staticmethod
     def cross_matrices(vectors: Float64Array) -> Float64Array:
@@ -26,7 +26,7 @@ class EssentialMatrices:
     @staticmethod
     def from_poses(rotations: Float64Array, translations: Float64Array) -> Float64Array:
         """Return ``[t]x R`` for rotations (..., 3, 3) and translations (..., 3)."""
-        return EssentialMatrices.cross_matrices(translations) @ rotations
+        return EssentialMatrixAlgebra.cross_matrices(translations) @ rotations
 
     @staticmethod
     def constraint_rows(first: Float64Array, second: Float64Array) -> Float64Array:
@@ -130,7 +130,7 @@ class EssentialMatrices:
             Rotations (K, 3, 3), unit translations (K, 3), and whether the pose puts
             every ray pair in front of both cameras, (K,).
         """
-        rotations, translations = EssentialMatrices.exact_decompositions(matrices)
+        rotations, translations = EssentialMatrixAlgebra.exact_decompositions(matrices)
         # Depths for the translation +t; those for -t are their negatives.
         centers = -np.squeeze(
             np.swapaxes(rotations, -1, -2) @ translations[:, np.newaxis, :, np.newaxis],
@@ -221,11 +221,11 @@ class EssentialMatrices:
             Rotations (K, 3, 3), translations (K, 3), and the fraction of the
             weight in front, (K,).
         """
-        rotations, translations = EssentialMatrices.decompositions(matrices)
+        rotations, translations = EssentialMatrixAlgebra.decompositions(matrices)
         expanded_first = np.expand_dims(first, -3)
         expanded_second = np.expand_dims(second, -3)
         scores = (
-            EssentialMatrices.in_front(
+            EssentialMatrixAlgebra.in_front(
                 rotations, translations, expanded_first, expanded_second
             )
             * np.expand_dims(weights, -2)

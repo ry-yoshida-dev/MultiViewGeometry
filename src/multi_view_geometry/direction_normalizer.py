@@ -5,7 +5,7 @@ import numpy.typing as npt
 from array_type import Float64Array
 
 
-class Directions:
+class DirectionNormalizer:
     """Validation of arrays of 3D vectors and their scaling to unit length."""
 
     @staticmethod
@@ -54,7 +54,7 @@ class Directions:
         ValueError
             As :meth:`vectors`, or if a vector is zero.
         """
-        array = Directions.vectors(values, name, count)
+        array = DirectionNormalizer.vectors(values, name, count)
         lengths = np.linalg.norm(array, axis=-1, keepdims=True)
         if np.any(np.equal(lengths, 0.0)):
             raise ValueError(f"Invalid {name}: must not be zero vectors.")

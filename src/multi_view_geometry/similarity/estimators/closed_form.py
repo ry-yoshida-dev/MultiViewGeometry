@@ -9,7 +9,7 @@ from rotation import NearestRotationSolver, RotationMatrices, RotationVectors
 
 from ..constraints import AlignmentConstraints
 from ..estimator import SimilarityEstimator
-from ..gauss_newton import SimilarityGaussNewton
+from ..gauss_newton_refiner import GaussNewtonSimilarityRefiner
 from ..point_correspondences import PointCorrespondences
 from ..rotation_constraint import RotationConstraint
 from ..scale_constraint import ScaleConstraint
@@ -50,7 +50,7 @@ class ClosedFormSimilarityEstimator(SimilarityEstimator):
     by SQUAREM (Varadhan and Roland, 2008) where that lowers the cost at least as
     much as two plain cycles, only lead into the basin of the optimum, which they
     reach within a few cycles: in thousands of such scenes, Gauss-Newton after five
-    cycles reached the same minimum as after two hundred. `SimilarityGaussNewton`
+    cycles reached the same minimum as after two hundred. `GaussNewtonSimilarityRefiner`
     then finishes from there, converging in a few steps and judging convergence by
     the Newton decrement, the distance left in standard deviations of the estimate.
     Over ten thousand random scenes of partial, anisotropic, flat, and Earth-centred
@@ -86,7 +86,7 @@ class ClosedFormSimilarityEstimator(SimilarityEstimator):
         re-solves are only judged.
     decrement_tolerance : float, default 1e-6
         Largest Newton decrement at convergence, in standard deviations of the
-        estimate (see `SimilarityGaussNewton`).
+        estimate (see `GaussNewtonSimilarityRefiner`).
     condition_limit : float, default 1e12
         Largest condition number of the Jacobi-equilibrated normal matrix of
         anisotropic or partial targets for which their information determines the
@@ -125,20 +125,20 @@ class ClosedFormSimilarityEstimator(SimilarityEstimator):
             raise ValueError(
                 f"imputation_tolerance must be positive, got {self.imputation_tolerance}"
             )
-        _ = self.refinement
+        _ = self.refiner
 
     @property
-    def refinement(self) -> SimilarityGaussNewton:
+    def refiner(self) -> GaussNewtonSimilarityRefiner:
         """
         Return the Gauss-Newton that finishes anisotropic and partial targets.
 
         Returns
         -------
-        SimilarityGaussNewton
+        GaussNewtonSimilarityRefiner
             Refinement with ``refinement_iterations``, ``decrement_tolerance``, and
             ``condition_limit``.
         """
-        return SimilarityGaussNewton(
+        return GaussNewtonSimilarityRefiner(
             self.refinement_iterations, self.decrement_tolerance, self.condition_limit
         )
 
@@ -294,7 +294,7 @@ class ClosedFormSimilarityEstimator(SimilarityEstimator):
             change = np.max(np.abs(updated - filled[active]), axis=(1, 2))
             filled[active] = updated
             is_active[active] = change > tolerance[active]
-        similarities, is_determined, is_converged = self.refinement.refine(
+        similarities, is_determined, is_converged = self.refiner.refine(
             source,
             target,
             weights[..., np.newaxis, np.newaxis] * measured_fractions,

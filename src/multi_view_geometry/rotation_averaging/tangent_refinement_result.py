@@ -6,7 +6,7 @@ from array_type import Float64Array
 
 
 @dataclass(frozen=True, eq=False)
-class RefinementProgress:
+class TangentRefinementResult:
     """
     Rotations after tangent-space refinement, with the steps each stage took.
 

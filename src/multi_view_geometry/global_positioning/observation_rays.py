@@ -6,9 +6,9 @@ from typing import cast
 import numpy as np
 from array_type import Float64Array, IntegerArray
 
-from ..directions import Directions
-from ..measurement_indices import MeasurementIndices
-from ..measurement_weights import MeasurementWeights
+from ..direction_normalizer import DirectionNormalizer
+from ..measurement_index_validator import MeasurementIndexValidator
+from ..measurement_weight_validator import MeasurementWeightValidator
 
 
 @dataclass(frozen=True, eq=False)
@@ -72,10 +72,10 @@ class ObservationRays:
         ):
             if count < 0:
                 raise ValueError(f"Invalid {name}: must not be negative, got {count}.")
-        cameras = MeasurementIndices.validated(
+        cameras = MeasurementIndexValidator.validated(
             self.camera_indices, "camera indices", self.camera_count
         )
-        points = MeasurementIndices.validated(
+        points = MeasurementIndexValidator.validated(
             self.point_indices, "point indices", self.point_count
         )
         if len(points) != len(cameras):
@@ -85,9 +85,9 @@ class ObservationRays:
         rays = (
             np.zeros((0, 3))
             if len(cameras) == 0 and np.size(self.rays) == 0
-            else Directions.unit(self.rays, "rays", len(cameras))
+            else DirectionNormalizer.unit(self.rays, "rays", len(cameras))
         )
-        weights = MeasurementWeights.validated(self.weights, len(cameras))
+        weights = MeasurementWeightValidator.validated(self.weights, len(cameras))
         for array in (cameras, points, rays, weights):
             array.setflags(write=False)
         object.__setattr__(self, "camera_indices", cameras)

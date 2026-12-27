@@ -13,15 +13,15 @@ from ..ray_pairs import RayPairs
 from .decomposer import HomographyDecomposer
 from .decomposers import FaugerasHomographyDecomposer, MalisVargasHomographyDecomposer
 from .decomposition_method import HomographyDecompositionMethod
-from .matrix import HomographyMatrix
+from .matrix import RayHomography
 from .planar_pose import PlanarPose
 from .planar_poses import PlanarPoses
 
 
 @dataclass(frozen=True)
-class HomographyDecomposition:
+class HomographyPoseExtractor:
     """
-    Relative poses and planes from a calibrated homography and the rays it explains.
+    Extracts relative poses and planes from a calibrated homography and the rays it explains.
 
     A homography of a plane splits into four poses with their normals, two of each
     sign pair; the plane must lie in front of both cameras for the rays that see
@@ -35,7 +35,7 @@ class HomographyDecomposition:
     method : HomographyDecompositionMethod, default HomographyDecompositionMethod.FAUGERAS
         How the homography is split.
     rotation_tolerance : float, default 1e-3
-        Largest :attr:`HomographyMatrix.baseline_ratio`, ``|t| / d``, treated as a
+        Largest :attr:`RayHomography.baseline_ratio`, ``|t| / d``, treated as a
         pure rotation.
 
     Raises
@@ -66,7 +66,7 @@ class HomographyDecomposition:
             case HomographyDecompositionMethod.MALIS_VARGAS:
                 return MalisVargasHomographyDecomposer()
 
-    def candidates(self, homography: HomographyMatrix) -> PlanarPoses:
+    def candidates(self, homography: RayHomography) -> PlanarPoses:
         """
         Return all four splits of a homography, valid or not, with K = 1.
 
@@ -75,7 +75,7 @@ class HomographyDecomposition:
         return self.decomposer.decompose(homography.matrix[np.newaxis])
 
     def poses(
-        self, homography: HomographyMatrix, pairs: RayPairs
+        self, homography: RayHomography, pairs: RayPairs
     ) -> tuple[PlanarPose, ...]:
         """
         Return the physically valid poses of a homography, most supported first.
@@ -88,7 +88,7 @@ class HomographyDecomposition:
 
         Parameters
         ----------
-        homography : HomographyMatrix
+        homography : RayHomography
             The homography, such as the model of sample consensus.
         pairs : RayPairs
             The ray pairs it explains, such as its inliers.
@@ -141,7 +141,7 @@ class HomographyDecomposition:
         )
 
     @staticmethod
-    def _rotation(homography: HomographyMatrix, pairs: RayPairs) -> PlanarPose:
+    def _rotation(homography: RayHomography, pairs: RayPairs) -> PlanarPose:
         # The rotation nearest to the homography, by its polar decomposition.
         left, _, right = LinearAlgebra.svd(homography.matrix)
         rotation: Float64Array = left @ right

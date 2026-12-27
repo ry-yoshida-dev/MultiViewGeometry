@@ -10,7 +10,7 @@ from ...linear_algebra import LinearAlgebra
 from ...linear_systems import AutomaticLinearSystemSolver, LinearSystemSolver
 from ..direction_graph import DirectionGraph
 from ..position_initializer import PositionInitializer
-from ..solver.block_laplacian import BlockLaplacian
+from ..solver.block_laplacian import BlockLaplacianSolver
 from ..solver.direction_residual_function import DirectionResidualFunction
 
 REGULARIZATION = 1e-10
@@ -84,7 +84,7 @@ class LinearPositionInitializer(PositionInitializer):
         scale_lower_bound: float,
     ) -> tuple[Float64Array, Float64Array]:
         directions = graph.directions
-        laplacian = BlockLaplacian.from_graph(graph, self.linear_solver)
+        laplacian_solver = BlockLaplacianSolver.from_graph(graph, self.linear_solver)
         is_fixed = graph.fixed_nodes()
         projectors = (
             np.eye(3) - directions[:, :, np.newaxis] * directions[:, np.newaxis, :]
@@ -92,7 +92,9 @@ class LinearPositionInitializer(PositionInitializer):
         weights = graph.weights
         positions = np.zeros((graph.node_count, 3))
         for _ in range(self.iterations + 1):
-            positions = self._solve(graph, laplacian, projectors, weights, is_fixed)
+            positions = self._solve(
+                graph, laplacian_solver, projectors, weights, is_fixed
+            )
             differences = positions[graph.targets] - positions[graph.sources]
             perpendicular = LinearAlgebra.einsum("eij,ej->ei", projectors, differences)
             distances = LinearAlgebra.dot(perpendicular, perpendicular)
@@ -104,7 +106,7 @@ class LinearPositionInitializer(PositionInitializer):
     @staticmethod
     def _solve(
         graph: DirectionGraph,
-        laplacian: BlockLaplacian,
+        laplacian_solver: BlockLaplacianSolver,
         projectors: Float64Array,
         weights: Float64Array,
         is_fixed: BoolArray,
@@ -115,7 +117,7 @@ class LinearPositionInitializer(PositionInitializer):
             graph.sources, weights, graph.node_count
         ) + np.bincount(graph.targets, weights, graph.node_count)
         sides = graph.scatter(graph.weights[:, np.newaxis] * graph.directions)
-        positions = laplacian.solve(
+        positions = laplacian_solver.solve(
             weights[:, np.newaxis, np.newaxis] * projectors,
             REGULARIZATION * node_weights,
             sides,

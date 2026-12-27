@@ -5,7 +5,7 @@ import numpy.typing as npt
 from array_type import Float64Array
 
 
-class MeasurementWeights:
+class MeasurementWeightValidator:
     """Validation of the positive weights of measurements."""
 
     @staticmethod

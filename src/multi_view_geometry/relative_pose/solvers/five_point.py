@@ -7,7 +7,7 @@ import numpy as np
 from array_type import BoolArray, Float64Array, IntegerArray
 
 from ...linear_algebra import LinearAlgebra
-from ..essential_matrices import EssentialMatrices
+from ..essential_matrix_algebra import EssentialMatrixAlgebra
 from ..five_point_polynomials import FivePointPolynomials
 from ..solver import RelativePoseSolver
 
@@ -87,7 +87,7 @@ class FivePointRelativePoseSolver(RelativePoseSolver):
         """
         Solve each sample of five rows (B, 5, 6) for its poses (K, 12).
         """
-        constraints = EssentialMatrices.constraint_rows(
+        constraints = EssentialMatrixAlgebra.constraint_rows(
             samples[..., :3], samples[..., 3:]
         )
         orthogonal, _ = np.linalg.qr(np.swapaxes(constraints, -1, -2), mode="complete")

@@ -104,8 +104,8 @@ class GlobalPositioner:
         solution = solver.solve(graph, start, scales)
         camera_count = observations.camera_count
         centers = solution.positions[:camera_count]
-        rigidity = parameters.rigidity
-        rigid_components = rigidity.components(
+        component_finder = parameters.rigidity
+        rigid_components = component_finder.components(
             graph, solution.positions, parameters.minimum_spread_angle
         )
         camera_components = rigid_components.labels

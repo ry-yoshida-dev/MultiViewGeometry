@@ -11,14 +11,14 @@ from ..robust import (
     SoftL1RobustKernel,
 )
 from ..triangulation import TriangulationMethod
-from .analysis.parallel_rigidity import ParallelRigidity
+from .analysis.rigid_component_finder import RigidComponentFinder
 from .constraint_builder import ConstraintBuilder
 from .constraint_builders import PointConstraintBuilder
 from .position_initializer import PositionInitializer
 from .position_initializers import LinearPositionInitializer
 from .positioning_measurements import PositioningMeasurements
 from .solver.direction_residual import DirectionResidual
-from .solver.measurement_rejection import MeasurementRejection
+from .solver.measurement_rejector import MeasurementRejector
 
 
 @dataclass(frozen=True)
@@ -61,10 +61,10 @@ class GlobalPositioningParameters:
         Whether the solver sets the free scales to their optimal values after
         every accepted step, a variable projection that GLOMAP does not make;
         see :class:`DirectionSolver`.
-    rejection : MeasurementRejection | None, default MeasurementRejection()
+    rejection : MeasurementRejector | None, default MeasurementRejector()
         Rays to points that leave the solve while they stay inconsistent with
         it, GLOMAP's later track filter brought forward; None keeps every
-        ray, as GLOMAP. See :class:`MeasurementRejection` for the
+        ray, as GLOMAP. See :class:`MeasurementRejector` for the
         measurements behind the default.
     minimum_track_length : int, default 3
         Fewest observations of a point that positioning or triangulation uses.
@@ -76,7 +76,7 @@ class GlobalPositioningParameters:
         Triangulation of the points that the solve leaves out.
     linear_solver : LinearSystemSolver, default AutomaticLinearSystemSolver()
         Solver of the reduced camera systems.
-    rigidity : ParallelRigidity, default ParallelRigidity()
+    rigidity : RigidComponentFinder, default RigidComponentFinder()
         Analysis of the parallel rigid components of the solution.
 
     Raises
@@ -95,14 +95,14 @@ class GlobalPositioningParameters:
     function_tolerance: float = 1e-5
     gradient_tolerance: float = 1e-10
     is_scale_projected: bool = True
-    rejection: MeasurementRejection | None = field(default_factory=MeasurementRejection)
+    rejection: MeasurementRejector | None = field(default_factory=MeasurementRejector)
     minimum_track_length: int = 3
     minimum_spread_angle: float = math.radians(1.0)
     triangulation_method: TriangulationMethod = TriangulationMethod.OPTIMAL_ANGULAR
     linear_solver: LinearSystemSolver = field(
         default_factory=AutomaticLinearSystemSolver
     )
-    rigidity: ParallelRigidity = field(default_factory=ParallelRigidity)
+    rigidity: RigidComponentFinder = field(default_factory=RigidComponentFinder)
 
     def __post_init__(self) -> None:
         """Validate the settings."""
@@ -186,5 +186,5 @@ class GlobalPositioningParameters:
             kernel=kernel,
             scale_lower_bound=bound,
             function_tolerance=1e-8 if is_exact else 1e-5,
-            rejection=None if is_exact else MeasurementRejection(),
+            rejection=None if is_exact else MeasurementRejector(),
         )

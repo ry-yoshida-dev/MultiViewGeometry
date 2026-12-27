@@ -8,7 +8,7 @@ from ..ray_depths import RayDepths
 from .method import TriangulationMethod
 
 
-class RayPairIntersection:
+class RayPairTriangulator:
     """Closed-form triangulation of pairs of rays, by any triangulation method."""
 
     @staticmethod
@@ -43,7 +43,7 @@ class RayPairIntersection:
             ):
                 directions = (first_directions, second_directions)
             case TriangulationMethod.OPTIMAL_ANGULAR:
-                directions = RayPairIntersection._coplanar(
+                directions = RayPairTriangulator._coplanar(
                     second_centers - first_centers, first_directions, second_directions
                 )
         first_depths, second_depths = RayDepths.closest(

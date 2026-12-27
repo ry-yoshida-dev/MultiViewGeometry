@@ -6,9 +6,9 @@ from array_type import BoolArray, Float64Array, IntegerArray
 from ...linear_algebra import LinearAlgebra
 
 
-class BodyGrowth:
+class RigidBodyGrower:
     """
-    Growth of a rigid body by the nodes that two of its nodes fix.
+    Grows a rigid body by the nodes that two of its nodes fix.
 
     A node with directions to two nodes of a rigid body, at an angle of at
     least the minimum, is fixed relative to the body: its position is the

@@ -13,7 +13,7 @@ from multi_view_geometry import (
     EightPointRelativePoseSolver,
     EpipolarDistance,
     EpipolarResidualCalculator,
-    EssentialMatrices,
+    EssentialMatrixAlgebra,
     FivePointRelativePoseSolver,
     Pose,
     RayPairs,
@@ -92,11 +92,11 @@ def test_eight_point_recovers_the_pose_from_each_sample(
 
 def test_decompositions_contain_the_pose_in_front() -> None:
     scene = two_view_scene(5)
-    matrix = EssentialMatrices.from_poses(scene.rotation, scene.unit_translation)
-    rotations, translations = EssentialMatrices.decompositions(matrix)
+    matrix = EssentialMatrixAlgebra.from_poses(scene.rotation, scene.unit_translation)
+    rotations, translations = EssentialMatrixAlgebra.decompositions(matrix)
     errors = pose_errors(PoseParameters.pack(rotations, translations), scene)
     assert np.count_nonzero(errors < 1e-10) == 1
-    front = EssentialMatrices.in_front(
+    front = EssentialMatrixAlgebra.in_front(
         rotations, translations, scene.first_rays, scene.second_rays
     )
     is_all_front = np.equal(np.sum(front, axis=-1), len(scene.points))
@@ -109,7 +109,7 @@ def test_residual_approximates_the_angle_off_the_epipolar_plane() -> None:
     rows = RayPairs(scene.first_rays, scene.second_rays).rows
     calculator = EpipolarResidualCalculator()
     np.testing.assert_allclose(calculator.calculate(truth, rows), 0.0, atol=1e-12)
-    matrix = EssentialMatrices.from_poses(scene.rotation, scene.unit_translation)
+    matrix = EssentialMatrixAlgebra.from_poses(scene.rotation, scene.unit_translation)
     normals = unit(scene.first_rays @ matrix.T)
     angle = 1e-4
     tilted = unit(scene.second_rays + angle * normals)
@@ -273,8 +273,8 @@ def test_distances_of_rays_along_the_translation() -> None:
 
 def test_exact_decompositions_contain_both_rotations() -> None:
     scene = two_view_scene(12)
-    matrix = EssentialMatrices.from_poses(scene.rotation, scene.unit_translation)
-    rotations, translation = EssentialMatrices.exact_decompositions(
+    matrix = EssentialMatrixAlgebra.from_poses(scene.rotation, scene.unit_translation)
+    rotations, translation = EssentialMatrixAlgebra.exact_decompositions(
         3.0 * matrix[np.newaxis]
     )
     twisted = (
@@ -292,11 +292,11 @@ def test_exact_decompositions_contain_both_rotations() -> None:
 
 def test_front_poses_choose_the_pose_most_rays_put_in_front() -> None:
     scene = two_view_scene(13)
-    matrix = EssentialMatrices.from_poses(scene.rotation, scene.unit_translation)
+    matrix = EssentialMatrixAlgebra.from_poses(scene.rotation, scene.unit_translation)
     count = 12
     rows = RayPairs(scene.first_rays, scene.second_rays).rows.reshape(count, 5, 6)
     matrices = np.broadcast_to(-2.0 * matrix, (count, 3, 3))
-    rotations, translations, is_all_front = EssentialMatrices.front_poses(
+    rotations, translations, is_all_front = EssentialMatrixAlgebra.front_poses(
         matrices, rows[..., :3], rows[..., 3:]
     )
     np.testing.assert_allclose(
@@ -309,7 +309,7 @@ def test_front_poses_choose_the_pose_most_rays_put_in_front() -> None:
     # One ray pair turned behind the cameras is outvoted, and flags the pose.
     flipped = rows.copy()
     flipped[:, 0] = -flipped[:, 0]
-    rotations, translations, is_all_front = EssentialMatrices.front_poses(
+    rotations, translations, is_all_front = EssentialMatrixAlgebra.front_poses(
         matrices, flipped[..., :3], flipped[..., 3:]
     )
     np.testing.assert_allclose(

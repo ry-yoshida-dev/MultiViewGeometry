@@ -12,7 +12,7 @@ from .schur_pattern import SchurPattern
 
 
 @dataclass(frozen=True, eq=False)
-class BlockLaplacian:
+class BlockLaplacianSolver:
     """
     Solves of a matrix-weighted graph Laplacian over node positions, eliminating nodes.
 
@@ -39,7 +39,7 @@ class BlockLaplacian:
     @classmethod
     def from_graph(
         cls, graph: DirectionGraph, linear_solver: LinearSystemSolver
-    ) -> BlockLaplacian:
+    ) -> BlockLaplacianSolver:
         """Create the solver of a direction graph, preparing ``linear_solver`` for it."""
         pattern = SchurPattern.from_graph(graph)
         if pattern.kept_count == 0:

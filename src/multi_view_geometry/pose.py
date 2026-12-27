@@ -7,7 +7,7 @@ import numpy.typing as npt
 from array_type import Float64Array
 from rotation import RotationMatrix
 
-from .directions import Directions
+from .direction_normalizer import DirectionNormalizer
 from .pose_parameters import PoseParameters
 
 
@@ -88,5 +88,5 @@ class Pose:
         ValueError
             If the points do not have shape (N, 3) or are not finite.
         """
-        array = Directions.vectors(points, "points")
+        array = DirectionNormalizer.vectors(points, "points")
         return array @ self.rotation_matrix.T + self.translation

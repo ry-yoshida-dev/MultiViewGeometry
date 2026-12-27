@@ -6,9 +6,9 @@ from array_type import BoolArray, Float64Array
 from ..linear_algebra import LinearAlgebra
 
 
-class HomographyMatrices:
+class HomographyAlgebra:
     """
-    Homographies ``f2 ~ H f1`` between the rays of two views, for batches of rays.
+    Operations on homographies ``f2 ~ H f1`` between the rays of two views, for batches of rays.
 
     Rays are directions, not lines through the origin: a homography maps a ray in
     front of the first camera onto a positive multiple of the ray in front of the
@@ -61,8 +61,8 @@ class HomographyMatrices:
             degenerate samples, and whether each maps all four first rays onto
             positive multiples of the second rays, (B,).
         """
-        adjugate, determinants, replaced = HomographyMatrices._frame(first)
-        _, second_determinants, second_replaced = HomographyMatrices._frame(second)
+        adjugate, determinants, replaced = HomographyAlgebra._frame(first)
+        _, second_determinants, second_replaced = HomographyAlgebra._frame(second)
         with np.errstate(divide="ignore", invalid="ignore", over="ignore"):
             scales = (second_replaced * determinants[:, np.newaxis]) / (
                 replaced * second_determinants[:, np.newaxis]
@@ -97,7 +97,7 @@ class HomographyMatrices:
         Float64Array
             The smallest ratio over the four triples, (B,).
         """
-        adjugate, determinants, replaced = HomographyMatrices._frame(rays)
+        adjugate, determinants, replaced = HomographyAlgebra._frame(rays)
         last = rays[:, 3]
         # Squared cross products of the pairs (1, 2), (2, 0), (0, 1), then of each
         # ray with the last one.

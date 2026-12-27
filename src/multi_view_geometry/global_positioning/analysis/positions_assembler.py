@@ -9,7 +9,7 @@ from ...triangulation import TriangulationAngles
 from ..direction_graph import DirectionGraph
 from ..observation_rays import ObservationRays
 from .direction_spread import DirectionSpread
-from .position_gauge import PositionGauge
+from .position_normalizer import PositionNormalizer
 
 
 @dataclass(frozen=True)
@@ -114,7 +114,7 @@ class PositionsAssembler:
         point_components : IntegerArray
             Component of each point, -1 for none, (P,).
         """
-        return PositionGauge.normalized(
+        return PositionNormalizer.normalized(
             centers,
             points,
             camera_components,
