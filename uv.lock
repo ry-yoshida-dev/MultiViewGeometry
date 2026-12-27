@@ -7,7 +7,7 @@ resolution-markers = [
 ]
 
 [options]
-exclude-newer = "2026-12-20T23:50:50.102116Z"
+exclude-newer = "2026-12-20T23:50:53.049973Z"
 exclude-newer-span = "P7D"
 
 [options.exclude-newer-package]
@@ -256,7 +256,7 @@ wheels = [
 
 [[package]]
 name = "multi-view-geometry"
-version = "0.2.0"
+version = "0.3.0"
 source = { editable = "." }
 dependencies = [
     { name = "array-type" },
