@@ -7,7 +7,7 @@ resolution-markers = [
 ]
 
 [options]
-exclude-newer = "2026-12-20T23:50:53.049973Z"
+exclude-newer = "2026-12-21T00:16:06.350429Z"
 exclude-newer-span = "P7D"
 
 [options.exclude-newer-package]
@@ -643,7 +643,7 @@ wheels = [
 
 [[package]]
 name = "sample-consensus"
-version = "0.2.1"
+version = "0.3.0"
 source = { registry = "https://ry-yoshida-dev.github.io/python-index/simple/" }
 dependencies = [
     { name = "array-sampling", extra = ["numpy"] },
@@ -651,9 +651,9 @@ dependencies = [
     { name = "dataclass-initializer" },
     { name = "numpy" },
 ]
-sdist = { url = "https://github.com/ry-yoshida-dev/SampleConsensus/releases/download/v0.2.1/sample_consensus-0.2.1.tar.gz", hash = "sha256:c22764b24123dc31fb6794dae8716d97b5ee70951a1d1acabbca5c8c325450d6" }
+sdist = { url = "https://github.com/ry-yoshida-dev/SampleConsensus/releases/download/v0.3.0/sample_consensus-0.3.0.tar.gz", hash = "sha256:0fb9c8bd456b730037143e92c9d2eed715d0852a563686ae67fab06ac9859d71" }
 wheels = [
-    { url = "https://github.com/ry-yoshida-dev/SampleConsensus/releases/download/v0.2.1/sample_consensus-0.2.1-py3-none-any.whl", hash = "sha256:8f2948a6ab54f327c90fa82259b594cf3e310717defb8ae3c3b1385ec7fc88fa" },
+    { url = "https://github.com/ry-yoshida-dev/SampleConsensus/releases/download/v0.3.0/sample_consensus-0.3.0-py3-none-any.whl", hash = "sha256:7a9637a76735920b3ef706caec18eee8e74dab631f8899393831fb262a6112a8" },
 ]
 
 [[package]]
