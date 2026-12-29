@@ -7,7 +7,7 @@ resolution-markers = [
 ]
 
 [options]
-exclude-newer = "2026-12-21T00:16:06.350429Z"
+exclude-newer = "2026-12-22T23:15:30.819142Z"
 exclude-newer-span = "P7D"
 
 [options.exclude-newer-package]
@@ -131,14 +131,14 @@ wheels = [
 
 [[package]]
 name = "dataclass-initializer"
-version = "0.2.0"
+version = "0.3.0"
 source = { registry = "https://ry-yoshida-dev.github.io/python-index/simple/" }
 dependencies = [
     { name = "omegaconf" },
 ]
-sdist = { url = "https://github.com/ry-yoshida-dev/DataclassInitializer/releases/download/v0.2.0/dataclass_initializer-0.2.0.tar.gz", hash = "sha256:e471548483a072163c7c70720b8d772d0e9f2d0b645a64b6333183fc1ac8ccb8" }
+sdist = { url = "https://github.com/ry-yoshida-dev/DataclassInitializer/releases/download/v0.3.0/dataclass_initializer-0.3.0.tar.gz", hash = "sha256:137c22f33172d4693ae43ce43eab7836734bade79fdff487d543c408578fa6e1" }
 wheels = [
-    { url = "https://github.com/ry-yoshida-dev/DataclassInitializer/releases/download/v0.2.0/dataclass_initializer-0.2.0-py3-none-any.whl", hash = "sha256:d241c87261b79e8d8381783d80c3af28aee506b7b3444673f8908ec7ce5fa90e" },
+    { url = "https://github.com/ry-yoshida-dev/DataclassInitializer/releases/download/v0.3.0/dataclass_initializer-0.3.0-py3-none-any.whl", hash = "sha256:77db1c90bbea08e6c4d1fb08ec9f15f6e40c80d598a649d7b80b4b7c7f641071" },
 ]
 
 [[package]]
