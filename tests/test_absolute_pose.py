@@ -64,6 +64,23 @@ def test_p3p_recovers_the_pose_from_each_sample(seed: int, is_planar: bool) -> N
         assert np.min(errors(poses, rotation, center)) < 1e-4
 
 
+@pytest.mark.parametrize("width", [1e-5, 1e-6, 1e-7])
+def test_nearly_collinear_points_give_rotations(width: float) -> None:
+    # As points on an edge with rounded coordinates, which pass the screening.
+    generator = np.random.default_rng(0)
+    solver = P3PSolver()
+    for _ in range(20):
+        rotation = random_rotation(generator)
+        points = generator.uniform(-3.0, 3.0, (3, 3)) * [1.0, width, width]
+        rays = unit(points @ rotation.T + [0.0, 0.0, 8.0])
+        rows = PointRays(rays, points).rows[np.newaxis]
+        rotations = PoseParameters.rotations(solver.solve_minimal(rows))
+        identities = np.broadcast_to(np.eye(3), rotations.shape)
+        np.testing.assert_allclose(
+            np.swapaxes(rotations, 1, 2) @ rotations, identities, atol=1e-9
+        )
+
+
 def test_screening_rejects_collinear_points() -> None:
     rays = unit(np.array([[0.0, 0.0, 1.0], [0.1, 0.0, 1.0], [0.0, 0.1, 1.0]]))
     collinear = np.array([[0.0, 0.0, 5.0], [1.0, 0.0, 5.0], [2.0, 0.0, 5.0]])
