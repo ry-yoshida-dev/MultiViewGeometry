@@ -191,6 +191,8 @@ class RayTriangulator:
                     is_determined,
                 )
         points += origins
+        # Rays that all start at their point keep no weight, which leaves no point.
+        is_determined &= np.all(np.isfinite(points), axis=-1)
         points[~is_determined] = np.nan
         return (points, is_determined)
 

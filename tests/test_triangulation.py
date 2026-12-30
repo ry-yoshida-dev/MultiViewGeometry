@@ -322,3 +322,19 @@ def test_triangulation_keeps_its_precision_far_from_the_origin(
     assert np.all(result.is_valid)
     # The coordinates themselves are rounded to 5e-10.
     np.testing.assert_allclose(result.points, points, rtol=0.0, atol=2e-6)
+
+
+@pytest.mark.parametrize("method", list(TriangulationMethod))
+@pytest.mark.parametrize("coordinate", [0.0, 5.0])
+def test_rays_from_one_center_give_no_valid_point(
+    method: TriangulationMethod, coordinate: float
+) -> None:
+    # The rays meet only at the center itself, in front of neither.
+    centers = np.full((2, 3), coordinate)
+    rays = ViewRays(centers, unit(np.array([[0.0, 0.0, 1.0], [0.01, 0.0, 1.0]])))
+    assert not RayTriangulator(method=method).triangulate(rays, [0, 0]).is_valid[0]
+    points, is_determined = RayTriangulator(method=method).intersect(
+        rays.centers, rays.directions, np.ones(2), RayGroups.single(2)
+    )
+    is_finite = np.all(np.isfinite(points), axis=-1)
+    np.testing.assert_array_equal(is_finite, is_determined)
