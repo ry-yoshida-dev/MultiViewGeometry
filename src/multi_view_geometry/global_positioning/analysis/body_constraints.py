@@ -328,7 +328,10 @@ class BodyConstraints:
                 sparse.csr_matrix(block[:, first : first + 3 * len(chosen)])
             )
             self._add_unabsorbed(
-                reduced, sparse.csr_matrix(block[:, :size]), basis, ray_counts[chosen]
+                reduced,
+                sparse.csr_matrix(block[:, :size]),
+                basis,
+                point_rows[is_row] - first_point,
             )
         return reduced
 
@@ -337,7 +340,7 @@ class BodyConstraints:
         reduced: Float64Array,
         kept: sparse.csr_matrix,
         basis: sparse.csr_matrix,
-        ray_counts: IntegerArray,
+        row_points: IntegerArray,
     ) -> None:
         """
         Add the normal matrix of what no motion of the points makes up for.
@@ -347,18 +350,26 @@ class BodyConstraints:
         difference of two normal matrices would lose the weakest constraints to
         rounding. Its rows hold the unknowns of all rays of their point, so for points
         of many rays its product is cubic in them, which only a dense one affords.
+        Only the rows of those points, given by the point of each row (3 E,), enter
+        the dense product: the others, however many, would fill it with zeros.
         """
         absorbed = sparse.csr_matrix(basis.T @ kept)
-        columns = np.unique(np.asarray(kept.indices, dtype=np.int64))
+        column_count = len(np.unique(np.asarray(kept.indices, dtype=np.int64)))
         widths = np.max(np.diff(absorbed.indptr).reshape(-1, 3), axis=1)
-        sparse_work = float(np.sum(ray_counts * widths.astype(np.float64) ** 2))
-        dense_work = float(np.sum(ray_counts)) * len(columns) ** 2
-        if dense_work > _DENSE_SPEEDUP * sparse_work:
-            rest = sparse.csr_matrix(kept - basis @ absorbed)
-            reduced += np.asarray((rest.T @ rest).toarray(), dtype=np.float64)
+        is_wide = _DENSE_SPEEDUP * widths.astype(np.float64) ** 2 >= column_count**2
+        is_wide_row = is_wide[row_points]
+        narrow_kept = sparse.csr_matrix(kept[~is_wide_row])
+        rest = sparse.csr_matrix(narrow_kept - basis[~is_wide_row] @ absorbed)
+        reduced += np.asarray((rest.T @ rest).toarray(), dtype=np.float64)
+        if not np.any(is_wide):
             return
-        dense = np.asarray(kept[:, columns].toarray(), dtype=np.float64)
-        dense -= basis @ absorbed[:, columns].toarray()
+        wide_kept = sparse.csr_matrix(kept[is_wide_row])
+        columns = np.unique(np.asarray(wide_kept.indices, dtype=np.int64))
+        dense = np.asarray(wide_kept[:, columns].toarray(), dtype=np.float64)
+        motions = np.flatnonzero(np.repeat(is_wide, 3))
+        dense -= (
+            basis[is_wide_row][:, motions] @ absorbed[motions][:, columns].toarray()
+        )
         reduced[np.ix_(columns, columns)] += dense.T @ dense
 
     @staticmethod

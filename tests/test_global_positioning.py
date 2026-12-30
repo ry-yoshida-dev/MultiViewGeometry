@@ -2,6 +2,7 @@ import dataclasses
 import functools
 import math
 import time
+import tracemalloc
 from collections.abc import Callable
 
 import numpy as np
@@ -1059,3 +1060,39 @@ def test_a_point_seen_by_many_loose_cameras_is_eliminated_fast() -> None:
     slides = np.zeros(3 * count)
     slides[:3] = directions[0]
     np.testing.assert_allclose(matrix @ slides, 0.0, atol=1e-12)
+
+
+def test_a_point_of_many_rays_does_not_spread_the_others_out_in_memory() -> None:
+    # One landmark that every camera of a plane sees among many that three see: a
+    # dense product of all their rows takes 250 MB, one of the landmark's rows 35.
+    count, small_count = 300, 1500
+    generator = np.random.default_rng(0)
+    positions = np.zeros((count + small_count + 1, 3))
+    positions[:, :2] = generator.normal(size=(len(positions), 2))
+    cameras = np.concatenate(
+        [np.arange(count)]
+        + [generator.choice(count, 3, replace=False) for _ in range(small_count)]
+    )
+    points = count + np.concatenate(
+        [np.zeros(count, dtype=np.int64), np.repeat(np.arange(small_count) + 1, 3)]
+    )
+    directions = unit(positions[points] - positions[cameras])
+    bodies = RigidBodyFinder().find(len(positions), cameras, points, directions)
+    constraints = BodyConstraints.from_bodies(
+        bodies, positions, count, cameras, points, directions
+    )
+    edge_count = len(cameras)
+    tracemalloc.start()
+    try:
+        matrix = constraints.reduced_matrix(
+            np.ones(edge_count, dtype=np.bool_),
+            np.zeros(edge_count, dtype=np.bool_),
+            cameras[:count],
+            np.arange(small_count + 1),
+        )
+        _, peak = tracemalloc.get_traced_memory()
+    finally:
+        tracemalloc.stop()
+    assert peak < 100e6
+    # The shape scales without breaking any direction.
+    np.testing.assert_allclose(matrix @ positions[:count].ravel(), 0.0, atol=1e-10)
