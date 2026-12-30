@@ -199,7 +199,8 @@ class RelativePoseSolver(Solver[RayPairs, Pose], ABC):
         Split exact essential matrices into poses that put every sample ray in front.
 
         Every correspondence of the sample votes for one of the four decompositions,
-        and the pose is kept only if all of them lie in front.
+        and the pose is kept only if all of them lie in front, except those toward
+        points at infinity or on the baseline, whose rays are parallel and do not vote.
 
         Parameters
         ----------

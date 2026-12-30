@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import math
-from typing import cast
 
 import numpy as np
 from array_type import BoolArray, Float64Array, IntegerArray
@@ -115,7 +114,9 @@ class EssentialMatrixAlgebra:
         translation. Reversing the translation reverses both depths of every ray
         pair, so one triangulation per rotation counts the rays in front for both
         signs, and every ray of the sample votes: no single pair, which may lie near
-        the baseline or at infinity, decides alone.
+        the baseline or at infinity, decides alone. A pair whose rays are parallel,
+        toward a point at infinity or on the baseline, has no depths and does not
+        vote.
 
         Parameters
         ----------
@@ -128,7 +129,8 @@ class EssentialMatrixAlgebra:
         -------
         tuple[Float64Array, Float64Array, BoolArray]
             Rotations (K, 3, 3), unit translations (K, 3), and whether the pose puts
-            every ray pair in front of both cameras, (K,).
+            every ray pair that has depths in front of both cameras, and at least
+            one, (K,).
         """
         rotations, translations = EssentialMatrixAlgebra.exact_decompositions(matrices)
         # Depths for the translation +t; those for -t are their negatives.
@@ -152,14 +154,15 @@ class EssentialMatrixAlgebra:
         counts = np.concatenate(
             [np.sum(positive, axis=-1), np.sum(negative, axis=-1)], axis=-1
         )
-        ray_count = cast(int, first.shape[-2])
+        voter_counts = np.sum(np.isfinite(first_depths), axis=-1)
         choices = np.argmax(counts, axis=-1)
         indices = np.arange(len(matrices))
         signs = np.where(choices < 2, 1.0, -1.0)
         return (
             rotations[indices, choices % 2],
             signs[:, np.newaxis] * translations,
-            np.equal(counts[indices, choices], ray_count),
+            np.greater(counts[indices, choices], 0)
+            & np.equal(counts[indices, choices], voter_counts[indices, choices % 2]),
         )
 
     @staticmethod
@@ -184,17 +187,63 @@ class EssentialMatrixAlgebra:
         Float64Array
             1.0 where both depths are positive and 0.0 elsewhere, shape (..., N).
         """
-        centers = -np.squeeze(
-            np.swapaxes(rotations, -1, -2) @ translations[..., np.newaxis], -1
-        )
-        directions = second @ rotations
-        first_depths, second_depths = RayDepths.closest(
-            np.zeros_like(first), first, centers[..., np.newaxis, :], directions
+        first_depths, second_depths = EssentialMatrixAlgebra._depths(
+            rotations, translations, first, second
         )
         is_front = np.logical_and(
             np.greater(first_depths, 0.0), np.greater(second_depths, 0.0)
         )
         return is_front.astype(np.float64)
+
+    @staticmethod
+    def behind(
+        rotations: Float64Array,
+        translations: Float64Array,
+        first: Float64Array,
+        second: Float64Array,
+    ) -> BoolArray:
+        """
+        Tell which correspondences triangulate behind a camera.
+
+        Not the opposite of :meth:`in_front`: a pair whose rays are parallel, toward
+        a point at infinity or on the baseline, has no depths and is neither.
+
+        Parameters
+        ----------
+        rotations, translations : Float64Array
+            Relative poses with shapes (..., 3, 3) and (..., 3).
+        first, second : Float64Array
+            Unit rays with shape (..., N, 3), broadcast against the poses.
+
+        Returns
+        -------
+        BoolArray
+            Whether a depth is zero or negative, shape (..., N).
+        """
+        first_depths, second_depths = EssentialMatrixAlgebra._depths(
+            rotations, translations, first, second
+        )
+        return np.logical_or(
+            np.less_equal(first_depths, 0.0), np.less_equal(second_depths, 0.0)
+        )
+
+    @staticmethod
+    def _depths(
+        rotations: Float64Array,
+        translations: Float64Array,
+        first: Float64Array,
+        second: Float64Array,
+    ) -> tuple[Float64Array, Float64Array]:
+        # Depths of the correspondences from both cameras, NaN for parallel rays.
+        centers = -np.squeeze(
+            np.swapaxes(rotations, -1, -2) @ translations[..., np.newaxis], -1
+        )
+        return RayDepths.closest(
+            np.zeros_like(first),
+            first,
+            centers[..., np.newaxis, :],
+            second @ rotations,
+        )
 
     @staticmethod
     def best_decompositions(

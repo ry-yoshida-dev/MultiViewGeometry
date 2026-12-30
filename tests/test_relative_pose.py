@@ -472,3 +472,48 @@ def test_five_point_skips_samples_without_baseline() -> None:
     samples = np.concatenate([rays, rays], axis=-1)
     poses = FivePointRelativePoseSolver().solve_minimal(samples)
     assert poses.shape == (0, 12)
+
+
+@pytest.mark.parametrize(
+    "solver_type", [FivePointRelativePoseSolver, EightPointRelativePoseSolver]
+)
+@pytest.mark.parametrize("is_on_baseline", [False, True])
+def test_a_ray_pair_without_depths_does_not_discard_the_pose(
+    solver_type: type[RelativePoseSolver], is_on_baseline: bool
+) -> None:
+    # Toward a point at infinity, or on the baseline, the two rays are parallel.
+    scene = two_view_scene(21)
+    solver = solver_type()
+    samples = minimal_samples(scene, solver.sample_size, 30)
+    center = -scene.rotation.T @ scene.unit_translation
+    direction = center if is_on_baseline else unit(np.array([[0.2, -0.1, 1.0]]))[0]
+    samples[:, 0] = np.concatenate([direction, scene.rotation @ direction])
+    for index in range(len(samples)):
+        poses = solver.solve_minimal(samples[index : index + 1])
+        assert np.min(pose_errors(poses, scene), initial=np.inf) < 1e-4
+
+
+def test_rays_of_a_pure_rotation_give_no_minimal_pose() -> None:
+    scene = two_view_scene(22)
+    first = scene.first_rays[:8]
+    rows = RayPairs(first, first @ scene.rotation.T).rows
+    assert len(FivePointRelativePoseSolver().solve_minimal(rows[np.newaxis, :5])) == 0
+    assert len(EightPointRelativePoseSolver().solve_minimal(rows[np.newaxis])) == 0
+
+
+@pytest.mark.parametrize("distance", list(EpipolarDistance))
+def test_a_ray_pair_along_the_translation_has_a_zero_jacobian(
+    distance: EpipolarDistance,
+) -> None:
+    # The image point at the epipole of a camera moving forward.
+    rows = np.array([[0.0, 0.0, 1.0, 0.0, 0.0, 1.0], [0.6, 0.0, 0.8, 0.8, 0.0, 0.6]])
+    parameters = PoseParameters.pack(
+        np.eye(3)[np.newaxis], np.array([[0.0, 0.0, 1.0]])
+    )[0, :]
+    linearization = FivePointRelativePoseSolver(distance=distance).linearize(
+        parameters, rows
+    )
+    np.testing.assert_array_equal(linearization.residuals[:1], 0.0)
+    np.testing.assert_array_equal(linearization.jacobians[:1], 0.0)
+    assert np.all(np.isfinite(linearization.jacobians))
+    assert np.count_nonzero(linearization.jacobians) > 0

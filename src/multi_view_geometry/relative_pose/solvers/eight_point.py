@@ -6,6 +6,8 @@ from typing import override
 import numpy as np
 from array_type import Float64Array
 
+from ...pose_parameters import PoseParameters
+from ..essential_matrix_algebra import EssentialMatrixAlgebra
 from ..solver import RelativePoseSolver
 
 
@@ -31,7 +33,15 @@ class EightPointRelativePoseSolver(RelativePoseSolver):
         """
         Solve each sample of eight rows (B, 8, 6) for its pose, returning (K, 12).
 
-        Samples whose pose would put a ray behind a camera are dropped.
+        Samples whose pose would put a ray behind a camera, or none in front of both,
+        are dropped.
         """
         poses, fractions = self._linear_solutions(samples, np.ones(samples.shape[:-1]))
-        return poses[np.equal(fractions, 1.0)]
+        is_behind = EssentialMatrixAlgebra.behind(
+            PoseParameters.rotations(poses),
+            PoseParameters.translations(poses),
+            samples[..., :3],
+            samples[..., 3:],
+        )
+        is_kept = np.greater(fractions, 0.0) & ~np.any(is_behind, axis=-1)
+        return poses[is_kept]

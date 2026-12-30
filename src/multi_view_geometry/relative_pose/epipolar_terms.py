@@ -133,6 +133,9 @@ class EpipolarTerms:
         """
         Return the derivatives of the signed distances by the error and by the trace.
 
+        A row whose distance is undefined, with both rays along the translation, gets
+        zeros: it says nothing about the pose.
+
         Returns
         -------
         tuple[Float64Array, Float64Array]
@@ -140,6 +143,7 @@ class EpipolarTerms:
         """
         errors = self.errors
         squared = errors * errors
+        is_defined = np.greater(self.traces - 2.0 * squared, 0.0)
         with np.errstate(divide="ignore", invalid="ignore"):
             match distance:
                 case EpipolarDistance.ANGULAR:
@@ -156,7 +160,10 @@ class EpipolarTerms:
                     cubes = scales * scales * scales
                     by_error = scales + 2.0 * squared * cubes
                     by_trace = -0.5 * errors * cubes
-        return (by_error, by_trace)
+        return (
+            np.where(is_defined, by_error, 0.0),
+            np.where(is_defined, by_trace, 0.0),
+        )
 
     def _discriminants(self) -> Float64Array:
         traces = self.traces
