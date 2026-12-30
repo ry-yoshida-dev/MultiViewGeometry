@@ -7,7 +7,7 @@ resolution-markers = [
 ]
 
 [options]
-exclude-newer = "2026-12-22T23:15:30.819142Z"
+exclude-newer = "2026-12-23T14:53:05.901404Z"
 exclude-newer-span = "P7D"
 
 [options.exclude-newer-package]
@@ -280,7 +280,7 @@ requires-dist = [
     { name = "array-type", specifier = ">=0.1.0", index = "https://ry-yoshida-dev.github.io/python-index/simple/" },
     { name = "numpy", specifier = ">=2.2" },
     { name = "rotation", specifier = ">=0.4.0", index = "https://ry-yoshida-dev.github.io/python-index/simple/" },
-    { name = "sample-consensus", specifier = ">=0.2.1", index = "https://ry-yoshida-dev.github.io/python-index/simple/" },
+    { name = "sample-consensus", specifier = ">=0.3.1", index = "https://ry-yoshida-dev.github.io/python-index/simple/" },
     { name = "scipy", specifier = ">=1.14" },
 ]
 
@@ -605,15 +605,15 @@ wheels = [
 
 [[package]]
 name = "rotation"
-version = "0.4.0"
+version = "0.4.1"
 source = { registry = "https://ry-yoshida-dev.github.io/python-index/simple/" }
 dependencies = [
     { name = "array-type" },
     { name = "numpy" },
 ]
-sdist = { url = "https://github.com/ry-yoshida-dev/Rotation/releases/download/v0.4.0/rotation-0.4.0.tar.gz", hash = "sha256:bccf0037a9814cefc973babc986b6fa5a92a00f1d8919766f7f357581ab1a333" }
+sdist = { url = "https://github.com/ry-yoshida-dev/Rotation/releases/download/v0.4.1/rotation-0.4.1.tar.gz", hash = "sha256:06b3d31dd2ea57d46064f2b8e2a79ea52194a48a93b6145e80423c5013d5e1bc" }
 wheels = [
-    { url = "https://github.com/ry-yoshida-dev/Rotation/releases/download/v0.4.0/rotation-0.4.0-py3-none-any.whl", hash = "sha256:4b8c46852b3d327acaa7e04d901e4b12ca224fafc1bae3dd01f00957f59fe0a2" },
+    { url = "https://github.com/ry-yoshida-dev/Rotation/releases/download/v0.4.1/rotation-0.4.1-py3-none-any.whl", hash = "sha256:f3d9db7787f7826e0cebbd4daabf02c54454a07bf583ad33b14d6bbf8a8f5e1d" },
 ]
 
 [[package]]
@@ -643,7 +643,7 @@ wheels = [
 
 [[package]]
 name = "sample-consensus"
-version = "0.3.0"
+version = "0.3.1"
 source = { registry = "https://ry-yoshida-dev.github.io/python-index/simple/" }
 dependencies = [
     { name = "array-sampling", extra = ["numpy"] },
@@ -651,9 +651,9 @@ dependencies = [
     { name = "dataclass-initializer" },
     { name = "numpy" },
 ]
-sdist = { url = "https://github.com/ry-yoshida-dev/SampleConsensus/releases/download/v0.3.0/sample_consensus-0.3.0.tar.gz", hash = "sha256:0fb9c8bd456b730037143e92c9d2eed715d0852a563686ae67fab06ac9859d71" }
+sdist = { url = "https://github.com/ry-yoshida-dev/SampleConsensus/releases/download/v0.3.1/sample_consensus-0.3.1.tar.gz", hash = "sha256:41eababcf87bde6b33eaee88754b55cbedcfc9c8b22cc2c22d7a308b246544f1" }
 wheels = [
-    { url = "https://github.com/ry-yoshida-dev/SampleConsensus/releases/download/v0.3.0/sample_consensus-0.3.0-py3-none-any.whl", hash = "sha256:7a9637a76735920b3ef706caec18eee8e74dab631f8899393831fb262a6112a8" },
+    { url = "https://github.com/ry-yoshida-dev/SampleConsensus/releases/download/v0.3.1/sample_consensus-0.3.1-py3-none-any.whl", hash = "sha256:71cd076cc4052c1dd170307bf29bc31f47014b241594f0ac1d6e1c2081108de8" },
 ]
 
 [[package]]

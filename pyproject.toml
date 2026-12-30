@@ -25,7 +25,7 @@ dependencies = [
     "numpy>=2.2",
     "array-type>=0.1.0",
     "rotation>=0.4.0",
-    "sample-consensus>=0.2.1",
+    "sample-consensus>=0.3.1",
     "scipy>=1.14",
 ]
 
