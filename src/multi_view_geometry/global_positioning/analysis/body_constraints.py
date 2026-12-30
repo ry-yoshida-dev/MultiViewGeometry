@@ -14,6 +14,8 @@ from .rigid_bodies import RigidBodies
 _PARALLEL_TOLERANCE = 1e-14
 # Largest number of 3 x 4 blocks of free points reduced at once, about 100 MB.
 _BLOCK_LIMIT = 500_000
+# Multiplications a dense product makes at least in the time of one of a sparse product.
+_DENSE_SPEEDUP = 40.0
 
 
 @dataclass(frozen=True)
@@ -325,11 +327,39 @@ class BodyConstraints:
             basis = self._orthonormal(
                 sparse.csr_matrix(block[:, first : first + 3 * len(chosen)])
             )
-            kept = sparse.csr_matrix(block[:, :size])
-            # The part of the unknowns that no motion of the points makes up for.
-            rest = sparse.csr_matrix(kept - basis @ (basis.T @ kept))
-            reduced += np.asarray((rest.T @ rest).toarray(), dtype=np.float64)
+            self._add_unabsorbed(
+                reduced, sparse.csr_matrix(block[:, :size]), basis, ray_counts[chosen]
+            )
         return reduced
+
+    @staticmethod
+    def _add_unabsorbed(
+        reduced: Float64Array,
+        kept: sparse.csr_matrix,
+        basis: sparse.csr_matrix,
+        ray_counts: IntegerArray,
+    ) -> None:
+        """
+        Add the normal matrix of what no motion of the points makes up for.
+
+        That part, the constraints (3 E, U) on the kept unknowns less their component
+        in the basis (3 E, 3 P) of the points' motions, is formed itself, since the
+        difference of two normal matrices would lose the weakest constraints to
+        rounding. Its rows hold the unknowns of all rays of their point, so for points
+        of many rays its product is cubic in them, which only a dense one affords.
+        """
+        absorbed = sparse.csr_matrix(basis.T @ kept)
+        columns = np.unique(np.asarray(kept.indices, dtype=np.int64))
+        widths = np.max(np.diff(absorbed.indptr).reshape(-1, 3), axis=1)
+        sparse_work = float(np.sum(ray_counts * widths.astype(np.float64) ** 2))
+        dense_work = float(np.sum(ray_counts)) * len(columns) ** 2
+        if dense_work > _DENSE_SPEEDUP * sparse_work:
+            rest = sparse.csr_matrix(kept - basis @ absorbed)
+            reduced += np.asarray((rest.T @ rest).toarray(), dtype=np.float64)
+            return
+        dense = np.asarray(kept[:, columns].toarray(), dtype=np.float64)
+        dense -= basis @ absorbed[:, columns].toarray()
+        reduced[np.ix_(columns, columns)] += dense.T @ dense
 
     @staticmethod
     def _orthonormal(matrix: sparse.csr_matrix) -> sparse.csr_matrix:

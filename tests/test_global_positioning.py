@@ -1,6 +1,7 @@
 import dataclasses
 import functools
 import math
+import time
 from collections.abc import Callable
 
 import numpy as np
@@ -34,6 +35,12 @@ from multi_view_geometry.global_positioning import (
     DirectionSpread,
     PositionNormalizer,
     RigidComponentFinder,
+)
+from multi_view_geometry.global_positioning.analysis.body_constraints import (
+    BodyConstraints,
+)
+from multi_view_geometry.global_positioning.analysis.rigid_body_finder import (
+    RigidBodyFinder,
 )
 from multi_view_geometry.linear_algebra import LinearAlgebra
 
@@ -1026,3 +1033,29 @@ def test_a_flat_chain_along_the_axes_is_not_rigid(tilt: float) -> None:
         graph = DirectionGraph(3, 4, edges[:, 0], edges[:, 1], directions, np.ones(3))
         labels = RigidComponentFinder().components(graph, positions, 1e-2).labels
         assert not np.array_equal(labels, [0, 0, 0])
+
+
+def test_a_point_seen_by_many_loose_cameras_is_eliminated_fast() -> None:
+    # Work cubic in the 800 rays takes several seconds, a dense product a tenth of one.
+    count = 800
+    positions = np.random.default_rng(0).normal(size=(count + 1, 3))
+    cameras = np.arange(count)
+    points = np.full(count, count)
+    directions = unit(positions[points] - positions[cameras])
+    bodies = RigidBodyFinder().find(count + 1, cameras, points, directions)
+    constraints = BodyConstraints.from_bodies(
+        bodies, positions, count, cameras, points, directions
+    )
+    start = time.process_time()
+    matrix = constraints.reduced_matrix(
+        np.ones(count, dtype=np.bool_),
+        np.zeros(count, dtype=np.bool_),
+        cameras,
+        np.arange(1),
+    )
+    assert time.process_time() - start < 2.0
+    # Every camera slides along its own ray without moving the point.
+    np.testing.assert_allclose(matrix @ directions.ravel(), 0.0, atol=1e-12)
+    slides = np.zeros(3 * count)
+    slides[:3] = directions[0]
+    np.testing.assert_allclose(matrix @ slides, 0.0, atol=1e-12)
