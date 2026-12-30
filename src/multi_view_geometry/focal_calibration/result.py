@@ -22,7 +22,8 @@ class FocalCalibrationResult:
     uncertainties : Float64Array
         Standard deviation of each free camera's refined focal length relative
         to it, from the Gauss-Newton covariance of the robust problem, (C,);
-        NaN for cameras that were not free.
+        infinite for cameras that the pairs leave undetermined, and NaN for
+        cameras that were not free.
     pair_residuals : Float64Array
         The two residuals of each pair at the returned focal lengths, (P, 2).
     is_pair_consistent : BoolArray

@@ -12,6 +12,10 @@ from scipy.optimize import least_squares
 from .fetzer_residual_calculator import FetzerResidualCalculator
 from .result import FocalCalibrationResult
 
+# Eigenvalue of the information over the largest that counts as zero, and squared
+# share of a camera in the null vectors above which it is undetermined.
+_RANK_TOLERANCE = 1e-12
+
 
 @dataclass(frozen=True)
 class FocalCalibrator:
@@ -232,9 +236,10 @@ class FocalCalibrator:
         # and Ceres scale it: H = Jᵀ W J with the curvature of the Cauchy loss,
         # W = max(ρ' + 2 z ρ'', 0) at z = (r / scale)², so that residuals in
         # its tail add no information, and s² the robust cost per degree of
-        # freedom; infinite where H is singular. Each residual depends on the
-        # two focal lengths of its pair only, so central differences of all
-        # pairs at once give J.
+        # freedom. H is taken in relative focal lengths, and a camera that a null
+        # vector of H moves is undetermined, with an infinite deviation, while the
+        # others keep theirs. Each residual depends on the two focal lengths of its
+        # pair only, so central differences of all pairs at once give J.
         first, second = focals[pairs[:, 0]], focals[pairs[:, 1]]
         residuals = FetzerResidualCalculator.residuals(coefficients, first, second)
         derivatives: list[Float64Array] = []
@@ -274,12 +279,21 @@ class FocalCalibrator:
                     products[is_used],
                 )
         degrees = residuals.size - len(free)
-        eigenvalues = cast(list[float], np.linalg.eigvalsh(information).tolist())
-        smallest, largest = eigenvalues[0], eigenvalues[-1]
-        if degrees <= 0 or smallest <= 1e-12 * max(largest, 0.0):
+        if degrees <= 0:
             return np.full(len(free), np.inf)
+        information *= focals[free][:, np.newaxis] * focals[free]
+        eigenvalues, eigenvectors = np.linalg.eigh(information)
+        is_null = np.less_equal(
+            eigenvalues, _RANK_TOLERANCE * max(float(np.max(eigenvalues)), 0.0)
+        )
+        squared_vectors: Float64Array = eigenvectors**2
+        is_undetermined = np.greater(
+            np.sum(squared_vectors[:, is_null], axis=1), _RANK_TOLERANCE
+        )
         robust_cost = math.fsum(cast(list[float], np.log1p(scaled).ravel().tolist()))
         variance = self.loss_scale**2 * robust_cost / degrees
-        covariance = variance * np.linalg.inv(information)
-        deviations: Float64Array = np.sqrt(np.maximum(np.diag(covariance), 0.0))
-        return deviations / focals[free]
+        inverse_eigenvalues = np.where(
+            is_null, 0.0, 1.0 / np.where(is_null, 1.0, eigenvalues)
+        )
+        deviations = np.sqrt(variance * (squared_vectors @ inverse_eigenvalues))
+        return np.where(is_undetermined, np.inf, deviations)

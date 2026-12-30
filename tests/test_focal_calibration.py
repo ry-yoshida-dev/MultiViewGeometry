@@ -243,3 +243,25 @@ def test_invalid_inputs_are_rejected() -> None:
             np.array([-1.0]),
             np.zeros(1, dtype=np.bool_),
         )
+
+
+def test_an_undetermined_camera_does_not_discard_the_others() -> None:
+    # A camera that joins the graph through one pair whose fundamental matrix no
+    # focal length fits: its residuals lie on the flat tail of the Cauchy loss.
+    fundamentals, pairs, principal_points, focals = _ring(20, np.random.default_rng(1))
+    generator = np.random.default_rng(3)
+    scales = np.array([[1e-6, 1e-6, 1e-3], [1e-6, 1e-6, 1e-3], [1e-3, 1e-3, 1.0]])
+    draws = np.asarray(generator.normal(size=(3, 3, 3)), dtype=np.float64)
+    wrong = draws[2:] * scales
+    result = FocalCalibrator().calibrate(
+        np.concatenate([fundamentals, wrong]),
+        np.concatenate([pairs, [[0, 20]]]),
+        np.concatenate([principal_points, [[320.0, 240.0]]]),
+        np.full(21, 840.0),
+        np.zeros(21, dtype=np.bool_),
+    )
+    assert np.all(np.isinf(result.uncertainties[20:]))
+    assert not result.is_refined[20]
+    assert result.focals[20] == 840.0
+    assert np.all(result.is_refined[:20])
+    np.testing.assert_allclose(result.focals[:20], focals, rtol=1e-3)
