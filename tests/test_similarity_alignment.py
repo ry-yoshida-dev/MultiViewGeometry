@@ -3,7 +3,12 @@ import math
 import numpy as np
 import pytest
 from array_type import Float64Array
-from rotation import NearestRotationSolver, RotationMatrix, RotationVector
+from rotation import (
+    NearestRotationSolver,
+    RotationMatrix,
+    RotationVector,
+    RotationVectors,
+)
 
 from multi_view_geometry import (
     AlignmentConstraints,
@@ -909,3 +914,85 @@ def test_result_covariance_follows_the_estimator_condition_limit() -> None:
         estimator=ClosedFormSimilarityEstimator(condition_limit=1.0 + 1e-9),
     )
     assert strict.align(scene.correspondences).covariance is None
+
+
+def turned(vectors: Float64Array) -> Float64Array:
+    """Return the matrices (N, 3, 3) of rotation vectors (N, 3)."""
+    return np.asarray(RotationVectors(value=vectors).rotation_matrix, dtype=np.float64)
+
+
+@pytest.mark.parametrize("seed", [82, 131, 331, 334])
+def test_horizontal_and_height_points_do_not_end_at_the_mirrored_tilt(
+    seed: int,
+) -> None:
+    """Three positions without height and three heights reach the exact fit."""
+    generator = np.random.default_rng(seed)
+    target = np.concatenate(
+        [
+            generator.uniform(-100.0, 100.0, (6, 2)),
+            generator.uniform(0.0, 20.0, (6, 1)),
+        ],
+        axis=1,
+    )
+    turn = turned(generator.normal(size=(1, 3)))
+    source = (target - np.array([10.0, 20.0, 30.0])) @ turn[0, :] / 2.0
+    deviations = np.full((6, 3), 0.02)
+    deviations[:3, 2] = np.inf
+    deviations[3:, :2] = np.inf
+    result = SimilarityAligner().align(
+        PointCorrespondences.with_standard_deviations(source, target, deviations)
+    )
+    assert result.similarity.scale == pytest.approx(2.0, rel=1e-6)
+    np.testing.assert_allclose(result.normalized_errors, 0.0, atol=1e-3)
+
+
+def test_a_fit_about_a_fixed_axis_reaches_the_lowest_minimum() -> None:
+    # Each target measures one direction only, which can leave two turns about the
+    # axis that are minima.
+    axis = np.array([0.0, 0.0, 1.0])
+    constraints = AlignmentConstraints(rotation=RotationConstraint.VERTICAL_AXIS)
+    refiner = GaussNewtonSimilarityRefiner()
+    turns = turned(np.linspace(0.0, 2.0 * np.pi, 24, endpoint=False)[:, None] * axis)
+    for seed in range(150):
+        generator = np.random.default_rng(seed)
+        target = generator.uniform(-100.0, 100.0, (6, 3)) * np.array([1.0, 1.0, 0.1])
+        directions = generator.normal(size=(6, 3))
+        directions /= np.linalg.norm(directions, axis=1, keepdims=True)
+        information = 2500.0 * directions[:, :, np.newaxis] * directions[:, np.newaxis]
+        turn = turned(generator.uniform(-3.0, 3.0, (1, 1)) * axis)[0, :]
+        pairs = PointCorrespondences(
+            (target - 5.0) @ turn / 2.0,
+            target + generator.normal(0.0, 0.02, (6, 3)),
+            information,
+        )
+        found = ClosedFormSimilarityEstimator().solve(pairs, constraints)
+        shape = (len(turns), 6, 3)
+        starts = Similarities(
+            np.full(len(turns), 2.0),
+            turns,
+            np.mean(pairs.target, axis=0) - 2.0 * turns @ np.mean(pairs.source, axis=0),
+        )
+        with np.errstate(over="ignore", invalid="ignore"):
+            others, is_determined, is_converged = refiner.refine(
+                np.broadcast_to(pairs.source, shape),
+                np.broadcast_to(pairs.target, shape),
+                np.broadcast_to(information, (*shape, 3)),
+                starts,
+                constraints,
+            )
+        candidates = [found] + [
+            others.similarity(index)
+            for index in range(len(turns))
+            if is_determined[index] and is_converged[index]
+        ]
+        costs = [
+            float(
+                np.sum(
+                    pairs.squared_mahalanobis(
+                        candidate.apply(pairs.source) - pairs.target
+                    )
+                )
+            )
+            for candidate in candidates
+        ]
+        assert costs[0] <= min(costs) * (1.0 + 1e-6) + 1e-6

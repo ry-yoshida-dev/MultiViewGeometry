@@ -59,6 +59,13 @@ class ClosedFormSimilarityEstimator(SimilarityEstimator):
     convergence. Since the finish is the maximum likelihood, the scale estimator
     shapes only the start for such targets.
 
+    Weak control may leave a second, far worse minimum, such as the mirrored tilt of
+    a flat site with two heights, to which the single start led in about one of a
+    hundred such scenes. So `solve` and `initial_transform` also finish from the
+    rotations near which the others lie and keep the lowest, for anisotropic or
+    partial targets and a rotation that is not fixed. `solve_batch`, for the samples
+    of sample consensus, keeps to the one start.
+
     The free rotation comes from Rotation's weighted Wahba solver (SVD for
     Kabsch–Umeyama, quaternion for Horn), the rotation about a vertical axis from the
     angle of the weighted horizontal cross-covariance, and the scale from
@@ -325,7 +332,103 @@ class ClosedFormSimilarityEstimator(SimilarityEstimator):
             raise ValueError(
                 "the pairs or their information do not determine a transform"
             )
-        return similarities.similarity(0), bool(is_converged.all())
+        if (
+            correspondences.is_isotropic
+            or constraints.rotation is RotationConstraint.FIXED
+        ):
+            return similarities.similarity(0), bool(is_converged.all())
+        return self._lowest_minimum(
+            correspondences, constraints, similarities, bool(is_converged.all())
+        )
+
+    def _lowest_minimum(
+        self,
+        correspondences: PointCorrespondences,
+        constraints: AlignmentConstraints,
+        found: Similarities,
+        is_found_converged: bool,
+    ) -> tuple[Similarity, bool]:
+        """
+        Return the lowest of the minima around a fit, and whether it converged.
+
+        Targets without heights fix the tilt of a flat scene only up to its mirror
+        image, as in weak perspective, and a few heights then make one of the two a
+        far worse minimum that the start may have led to. The fit is kept unless
+        another start ends measurably lower.
+        """
+        source, target = correspondences.source, correspondences.target
+        information = correspondences.information
+        weights = correspondences.weights / np.sum(correspondences.weights)
+        centroid = weights @ source
+        start = found.similarity(0)
+        rotations = self._other_rotations(correspondences, constraints, start.rotation)
+        count = len(rotations)
+        scales = np.repeat(found.scales, count)
+        image = start.apply(centroid[np.newaxis]).reshape(3)
+        starts = Similarities(
+            scales,
+            rotations,
+            image - scales[:, np.newaxis] * (rotations @ centroid),
+        )
+        shape = (count, len(source), 3)
+        # A far start may try a step whose scale overflows; its line search halves it.
+        with np.errstate(over="ignore", invalid="ignore"):
+            refined, is_determined, is_converged = self.refiner.refine(
+                np.broadcast_to(source, shape),
+                np.broadcast_to(target, shape),
+                np.broadcast_to(information, (*shape, 3)),
+                starts,
+                constraints,
+            )
+        candidates = [start] + [
+            refined.similarity(index)
+            for index in np.flatnonzero(is_determined & is_converged).tolist()
+        ]
+        costs = np.array(
+            [
+                np.sum(
+                    correspondences.squared_mahalanobis(
+                        candidate.apply(source) - target
+                    )
+                )
+                for candidate in candidates
+            ]
+        )
+        best = int(np.argmin(costs))
+        if is_found_converged and not costs[best] < costs[0] * (1.0 - 1e-9) - 1e-9:
+            best = 0
+        return candidates[best], is_found_converged or best > 0
+
+    @staticmethod
+    def _other_rotations(
+        correspondences: PointCorrespondences,
+        constraints: AlignmentConstraints,
+        rotation: Float64Array,
+    ) -> Float64Array:
+        """
+        Return the rotations near which the minima besides a fit lie, (K, 3, 3).
+
+        About a fixed axis, the fit turned by quarter turns. For a free rotation,
+        the fit turned by half a turn about an axis of the information, or reflected
+        along such an axis and through the plane of the source points.
+        """
+        if constraints.rotation is RotationConstraint.VERTICAL_AXIS:
+            angles = 0.5 * np.pi * np.arange(1.0, 4.0)
+            turns = RotationMatrices.from_rotation(
+                RotationVectors(value=angles[:, np.newaxis] * constraints.vertical_axis)
+            )
+            return np.asarray(turns.value, dtype=np.float64) @ rotation
+        axes = np.linalg.eigh(np.sum(correspondences.information, axis=0))[1].T
+        normal = np.linalg.eigh(np.cov(correspondences.source.T, bias=True))[1][:, 0]
+        outer = axes[:, :, np.newaxis] * axes[:, np.newaxis, :]
+        return np.concatenate(
+            [
+                (2.0 * outer - np.eye(3)) @ rotation,
+                (np.eye(3) - 2.0 * outer)
+                @ rotation
+                @ (np.eye(3) - 2.0 * np.outer(normal, normal)),
+            ]
+        )
 
     def _accelerated_cycle(
         self,
