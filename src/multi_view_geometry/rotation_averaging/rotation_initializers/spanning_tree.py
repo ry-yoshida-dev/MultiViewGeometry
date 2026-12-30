@@ -36,7 +36,7 @@ class SpanningTreeRotationInitializer(RotationInitializer):
         pairs = relative.pairs[edges]
         weights = relative.edge_weights[edges]
         # Positive costs, smallest for the heaviest edge: scipy drops zero entries.
-        costs = weights.max() + 1.0 - weights
+        costs = 2.0 - weights / weights.max()
         tree = csgraph.minimum_spanning_tree(
             sparse.csr_array((costs, (pairs[:, 0], pairs[:, 1])), shape=(count, count))
         )

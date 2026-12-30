@@ -93,6 +93,17 @@ def test_spanning_tree_follows_the_heaviest_measurements() -> None:
     assert np.max(rotation_errors(rotations, truth)) < 1e-10
 
 
+@pytest.mark.parametrize("scale", [1e-18, 1.0, 1e18])
+def test_spanning_tree_does_not_depend_on_the_scale_of_the_weights(
+    scale: float,
+) -> None:
+    truth, relative, is_outlier = _scene(100, 0.0, 0.3)
+    weights = np.where(is_outlier, 1.0, 100.0) * scale
+    weighted = RelativeRotations(relative.pairs, relative.matrices, 100, weights)
+    rotations = SpanningTreeRotationInitializer().initialize(weighted)
+    assert np.max(rotation_errors(rotations, truth)) < 1e-10
+
+
 @pytest.mark.parametrize("initialization", list(RotationInitializationMethod))
 def test_both_starts_reject_a_fifth_of_outliers(
     initialization: RotationInitializationMethod,
