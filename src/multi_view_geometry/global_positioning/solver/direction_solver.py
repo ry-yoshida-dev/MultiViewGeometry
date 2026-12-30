@@ -140,9 +140,9 @@ class DirectionSolver:
         -----
         Measurements that leave the solve no longer count in the cost, and a
         node without measurements left is not positioned. The solution is
-        converged when a tolerance stopped the solver on the measurements left,
-        rather than its iteration limit, a vanishing trust region, or an
-        inexact linear solve; with outliers and without rejection this rarely
+        converged when a tolerance stopped the solver on the measurements left, or
+        a vanishing trust region, where rounding leaves no step that lowers the
+        cost, rather than its iteration limit or an inexact linear solve; with outliers and without rejection this rarely
         happens within GLOMAP's 100 steps, since points keep sliding away (see
         :class:`MeasurementRejector`).
         """
@@ -196,9 +196,12 @@ class DirectionSolver:
                     float(np.sum(step.positions**2))
                     + float(np.sum((candidate_scales - current_scales) ** 2))
                 )
+                active_positions = current_positions[is_active]
+                # About their centroid: the distance from the origin, large for a
+                # start in Earth-centred coordinates, says nothing of the steps.
+                offsets = active_positions - np.mean(active_positions, axis=0)
                 norm = math.sqrt(
-                    float(np.sum(current_positions[is_active] ** 2))
-                    + float(np.sum(current_scales**2))
+                    float(np.sum(offsets**2)) + float(np.sum(current_scales**2))
                 )
                 current_positions = candidate_positions
                 current_scales = candidate_scales

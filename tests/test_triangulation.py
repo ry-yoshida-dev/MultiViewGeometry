@@ -305,3 +305,20 @@ def test_consensus_with_each_method(method: TriangulationMethod) -> None:
     ).run(ViewRays(centers, directions))
     assert np.linalg.norm(result.model - POINT) < 0.2
     np.testing.assert_array_equal(result.is_inlier, np.logical_not(is_outlier))
+
+
+@pytest.mark.parametrize("method", list(TriangulationMethod))
+def test_triangulation_keeps_its_precision_far_from_the_origin(
+    method: TriangulationMethod,
+) -> None:
+    # Earth-centred cameras two centimetres apart that see points eight metres away.
+    generator = np.random.default_rng(31)
+    origin = np.array([-3.9e6, 3.3e6, 3.7e6])
+    points = origin + generator.normal(size=(50, 3)) + np.array([0.0, 0.0, 8.0])
+    indices = np.repeat(np.arange(50), 4)
+    centers = origin + 0.02 * generator.normal(size=(200, 3))
+    rays = ViewRays(centers, unit(points[indices] - centers))
+    result = RayTriangulator(method=method).triangulate(rays, indices)
+    assert np.all(result.is_valid)
+    # The coordinates themselves are rounded to 5e-10.
+    np.testing.assert_allclose(result.points, points, rtol=0.0, atol=2e-6)

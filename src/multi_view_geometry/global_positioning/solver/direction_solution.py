@@ -24,8 +24,8 @@ class DirectionSolution:
     iterations : int
         Steps taken, accepted or not.
     is_converged : bool
-        Whether a tolerance stopped the solver, rather than the iteration limit
-        or a vanishing trust region.
+        Whether a tolerance or a vanishing trust region stopped the solver,
+        rather than the iteration limit or an inexact linear solve.
     """
 
     positions: Float64Array

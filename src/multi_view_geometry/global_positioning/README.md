@@ -14,7 +14,7 @@ kept = directions.subset(DirectionOutlierFilter().inlier_mask(directions))
 positions = GlobalPositioner().position(observations, kept)
 ```
 
-A result is converged when a tolerance stopped the solver on the measurements left in the solve, rather than its iteration limit, a vanishing trust region, or an inexact linear solve. With outlier rays and without rejection this rarely happens within GLOMAP's 100 steps, since points keep sliding away; with rejection the solve may still stop at the limit while the cost creeps along a flat valley, and the result is then as usable as GLOMAP's.
+A result is converged when a tolerance, or a trust region so small that rounding leaves no step that lowers the cost, stopped the solver on the measurements left in the solve, rather than its iteration limit or an inexact linear solve. With outlier rays and without rejection this rarely happens within GLOMAP's 100 steps, since points keep sliding away; with rejection the solve may still stop at the limit while the cost creeps along a flat valley, and the result is then as usable as GLOMAP's.
 
 ## Components
 

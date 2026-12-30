@@ -159,10 +159,15 @@ class RayTriangulator:
             eigenvalues[:, 0] * self.condition_limit, eigenvalues[:, 2]
         )
         is_determined &= np.greater(eigenvalues[:, 0], 0.0)
+        ray_points = groups.group_indices
+        # Measured from one center of each point, the products of the centers keep
+        # their precision far from the origin of the coordinates.
+        origins = np.zeros((groups.count, 3))
+        origins[ray_points] = centers
+        centers = centers - origins[ray_points]
         points = self._weighted_least_squares(
             centers, directions, weights, groups, is_determined
         )
-        ray_points = groups.group_indices
         if self.method.is_iterative:
             passes = (
                 self.iterations
@@ -185,6 +190,7 @@ class RayTriangulator:
                     ray_points,
                     is_determined,
                 )
+        points += origins
         points[~is_determined] = np.nan
         return (points, is_determined)
 

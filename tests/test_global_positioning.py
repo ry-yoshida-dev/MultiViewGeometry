@@ -984,3 +984,30 @@ def test_rejection_keeps_points_from_escaping_along_outlier_rays() -> None:
         _ = MeasurementRejector(max_angle=0.0)
     with pytest.raises(ValueError, match="step_count"):
         _ = MeasurementRejector(step_count=0)
+
+
+def test_a_warm_start_far_from_the_origin_converges_as_far() -> None:
+    generator = np.random.default_rng(0)
+    scene = positioning_scene(60, 1200, generator)
+    observations = ObservationRays(
+        scene.camera_indices,
+        scene.point_indices,
+        unit(scene.rays + generator.normal(size=scene.rays.shape) * 1e-3),
+        60,
+        1200,
+    )
+    start = scene.centers + generator.normal(size=scene.centers.shape) * 0.5
+    costs = [
+        GlobalPositioner(
+            GlobalPositioningParameters(
+                initializer=WarmStartPositionInitializer(start + origin),
+                function_tolerance=1e-8,
+                rejection=None,
+                max_iterations=300,
+            )
+        )
+        .position(observations)
+        .cost
+        for origin in (np.zeros(3), np.array([-3.9e6, 3.3e6, 3.7e6]))
+    ]
+    assert math.isclose(costs[0], costs[1], rel_tol=1e-6)
