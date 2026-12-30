@@ -1,12 +1,19 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import cast
 
 import numpy as np
 import scipy.sparse as sparse
 from array_type import BoolArray, Float64Array, IntegerArray
 
+from ...linear_algebra import LinearAlgebra
 from .rigid_bodies import RigidBodies
+
+# Squared angle in radians between the rays of a point below which they are parallel.
+_PARALLEL_TOLERANCE = 1e-14
+# Largest number of 3 x 4 blocks of free points reduced at once, about 100 MB.
+_BLOCK_LIMIT = 500_000
 
 
 @dataclass(frozen=True)
@@ -18,7 +25,7 @@ class BodyConstraints:
     ``x = t + s q`` for the position ``q`` of each of its nodes relative to its
     centroid and radius; each node in no body, a free node, moves by a
     translation. A direction between two groups constrains their motions by
-    ``(I − u u^T)(x_b − x_a) = 0``, and a node in two bodies ties their motions
+    ``u × (x_b − x_a) = 0``, and a node in two bodies ties their motions
     at it by ``x_b − x_a = 0``. Free points, the eliminated nodes in no body,
     are removed by their Schur complement when the matrix is assembled.
 
@@ -36,7 +43,8 @@ class BodyConstraints:
     point_count : int
         Number of free points.
     weights : Float64Array
-        Projector of each constraint, (R, 3, 3).
+        Matrix of each constraint, (R, 3, 3): the cross product with its direction,
+        or the identity for ties.
     units : Float64Array
         Realized unit direction of each constraint, zero for ties, (R, 3).
     term_rows : IntegerArray
@@ -134,7 +142,7 @@ class BodyConstraints:
         edge_units = units[edges]
         weights = np.concatenate(
             [
-                np.eye(3) - edge_units[:, :, np.newaxis] * edge_units[:, np.newaxis, :],
+                LinearAlgebra.cross_matrices(edge_units),
                 np.broadcast_to(np.eye(3), (tie_count, 3, 3)),
             ]
         )
@@ -240,7 +248,7 @@ class BodyConstraints:
         groups : IntegerArray
             Groups whose unknowns are kept, in order.
         points : IntegerArray
-            Free points eliminated, each with a nonsingular block.
+            Free points eliminated, whose rays spread.
         """
         sizes = self.variable_sizes
         group_starts = np.full(self.group_count, -1, dtype=np.int64)
@@ -293,35 +301,69 @@ class BodyConstraints:
             ),
             shape=(3 * len(active), width),
         )
-        normal = sparse.csr_matrix(matrix.T @ matrix)
-        kept = np.asarray(normal[:size, :size].toarray(), dtype=np.float64)
-        if len(points) == 0:
-            return kept
-        coupling = sparse.csr_matrix(normal[:size, size:])
-        eliminated = sparse.coo_matrix(normal[size:, size:])
-        local = np.asarray(eliminated.row, dtype=np.int64)
-        columns = np.asarray(eliminated.col, dtype=np.int64)
-        is_block = np.equal(local // 3, columns // 3)
-        blocks = np.zeros((len(points), 3, 3))
-        np.add.at(
-            blocks,
-            (local[is_block] // 3, local[is_block] % 3, columns[is_block] % 3),
-            np.asarray(eliminated.data, dtype=np.float64)[is_block],
+        point_rows = np.full(3 * len(active), -1, dtype=np.int64)
+        point_terms = terms[~is_group]
+        point_rows.reshape(-1, 3)[local_rows[self.term_rows[point_terms]]] = (
+            starts[~is_group][:, np.newaxis] - size
+        ) // 3
+        columns = sparse.csr_matrix(matrix[:, :size])
+        direct = sparse.csr_matrix(columns[point_rows < 0])
+        reduced = np.asarray((direct.T @ direct).toarray(), dtype=np.float64)
+        ray_counts = np.bincount(
+            point_rows[::3][point_rows[::3] >= 0], minlength=len(points)
         )
-        inverses = np.linalg.inv(blocks)
-        block_rows = np.broadcast_to(
-            3 * np.arange(len(points))[:, np.newaxis, np.newaxis]
-            + np.arange(3)[np.newaxis, :, np.newaxis],
-            inverses.shape,
-        )
-        block_columns = np.broadcast_to(
-            3 * np.arange(len(points))[:, np.newaxis, np.newaxis]
-            + np.arange(3)[np.newaxis, np.newaxis, :],
-            inverses.shape,
-        )
-        inverse = sparse.csr_matrix(
-            (inverses.ravel(), (block_rows.ravel(), block_columns.ravel())),
-            shape=(3 * len(points), 3 * len(points)),
-        )
-        correction = sparse.csr_matrix(coupling @ inverse @ coupling.T)
-        return kept - np.asarray(correction.toarray(), dtype=np.float64)
+        batches = np.cumsum(ray_counts**2) // _BLOCK_LIMIT
+        for batch in range(int(np.max(batches, initial=-1)) + 1):
+            chosen = np.flatnonzero(np.equal(batches, batch))
+            if len(chosen) == 0:
+                continue
+            first_point = int(np.min(chosen))
+            is_beyond = point_rows >= first_point + len(chosen)
+            is_row = (point_rows >= first_point) & ~is_beyond
+            block = cast(sparse.csr_matrix, matrix[is_row])
+            first = size + 3 * first_point
+            basis = self._orthonormal(
+                sparse.csr_matrix(block[:, first : first + 3 * len(chosen)])
+            )
+            kept = sparse.csr_matrix(block[:, :size])
+            # The part of the unknowns that no motion of the points makes up for.
+            rest = sparse.csr_matrix(kept - basis @ (basis.T @ kept))
+            reduced += np.asarray((rest.T @ rest).toarray(), dtype=np.float64)
+        return reduced
+
+    @staticmethod
+    def _orthonormal(matrix: sparse.csr_matrix) -> sparse.csr_matrix:
+        """
+        Return an orthonormal basis of the columns of each point, (3 E, 3 P).
+
+        Two passes that scale the principal axes of each point's columns, the second
+        to restore the orthogonality that the first loses for nearly parallel rays.
+        A direction that the rays of a point leave free has no column.
+        """
+        count = matrix.shape[1] // 3
+        shape = (count, 3, 3)
+        rows = np.broadcast_to(np.arange(3 * count).reshape(count, 3, 1), shape).ravel()
+        columns = np.broadcast_to(
+            np.arange(3 * count).reshape(count, 1, 3), shape
+        ).ravel()
+        basis = matrix
+        for _ in range(2):
+            normal = sparse.coo_matrix(basis.T @ basis)
+            blocks = np.zeros(shape)
+            local = np.asarray(normal.row, dtype=np.int64)
+            blocks[
+                local // 3, local % 3, np.asarray(normal.col, dtype=np.int64) % 3
+            ] = normal.data
+            values, axes = np.linalg.eigh(blocks)
+            is_kept = values > _PARALLEL_TOLERANCE * values[:, 2:]
+            factors = np.where(
+                is_kept, 1.0 / np.sqrt(np.where(is_kept, values, 1.0)), 0.0
+            )
+            basis = sparse.csr_matrix(
+                basis
+                @ sparse.csr_matrix(
+                    ((axes * factors[:, np.newaxis, :]).ravel(), (rows, columns)),
+                    shape=(3 * count, 3 * count),
+                )
+            )
+        return basis

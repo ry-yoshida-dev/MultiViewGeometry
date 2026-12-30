@@ -1011,3 +1011,18 @@ def test_a_warm_start_far_from_the_origin_converges_as_far() -> None:
         for origin in (np.zeros(3), np.array([-3.9e6, 3.3e6, 3.7e6]))
     ]
     assert math.isclose(costs[0], costs[1], rel_tol=1e-6)
+
+
+@pytest.mark.parametrize("tilt", [0.0, 1e-4])
+def test_a_flat_chain_along_the_axes_is_not_rigid(tilt: float) -> None:
+    # Two cameras and a point between them in a plane of the axes: the point slides
+    # along either ray, whatever the last camera's distance, so nothing fixes a shape.
+    generator = np.random.default_rng(0)
+    edges = np.array([[0, 1], [0, 3], [2, 3]])
+    for _ in range(200):
+        positions = generator.normal(size=(4, 3))
+        positions[:, 2] *= tilt
+        directions = unit(positions[edges[:, 1]] - positions[edges[:, 0]])
+        graph = DirectionGraph(3, 4, edges[:, 0], edges[:, 1], directions, np.ones(3))
+        labels = RigidComponentFinder().components(graph, positions, 1e-2).labels
+        assert not np.array_equal(labels, [0, 0, 0])

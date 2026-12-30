@@ -69,7 +69,8 @@ class RigidComponentFinder:
         for it to count as unmoved.
     pivot_tolerance : float, default 1e-10
         Smallest pivot of the Jacobi-scaled matrix, whose diagonal is one,
-        that counts as nonzero. An exact flex leaves a pivot at the rounding
+        and smallest entry of its diagonal before the scaling, that counts as
+        nonzero. An exact flex leaves a pivot at the rounding
         level, near 1e-13 for a few thousand unknowns; a larger threshold can
         only call an ill-conditioned rigid structure flexible, which splits it.
     max_rounds : int, default 20
@@ -302,9 +303,16 @@ class RigidComponentFinder:
     def _moved(self, matrix: Float64Array) -> BoolArray:
         # Whether each unknown moves in some null vector of the matrix.
         size = len(matrix)
-        scales = np.sqrt(np.maximum(np.diagonal(matrix), 0.0))
-        scales = np.where(scales > 0.0, scales, 1.0)
+        diagonal = np.diagonal(matrix)
+        # The constraints have unit size. What an unknown keeps of them below the
+        # threshold is rounding, such as across the plane of a camera's directions
+        # when that plane is one of the axes, and the scaling would make it a
+        # constraint like the others.
+        is_constrained = diagonal > self.pivot_tolerance
+        scales = np.sqrt(np.where(is_constrained, diagonal, 1.0))
         normalized = matrix / (scales[:, np.newaxis] * scales[np.newaxis, :])
+        normalized[~is_constrained, :] = 0.0
+        normalized[:, ~is_constrained] = 0.0
         factor, pivots, rank, _ = dpstrf(normalized, lower=0, tol=self.pivot_tolerance)
         if rank >= size:
             return np.zeros(size, dtype=np.bool_)
