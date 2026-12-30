@@ -224,3 +224,23 @@ def test_consensus_with_each_method(method: P3PMethod) -> None:
     assert errors(result.model.parameters[np.newaxis], rotation, center)[0] < 0.1
     assert np.mean(result.is_inlier[np.logical_not(is_outlier)]) > 0.95
     assert np.mean(result.is_inlier[is_outlier]) < 0.05
+
+
+@pytest.mark.parametrize("offset", [0.0, 4e6])
+def test_points_on_a_line_determine_no_pose(offset: float) -> None:
+    # The camera could turn about the line without changing any ray.
+    distances = np.linspace(-3.0, 3.0, 20)[:, np.newaxis]
+    points = np.array([0.0, 0.0, 6.0]) + distances * np.array([1.0, 0.3, 0.2])
+    rows = PointRays(unit(points), points + offset).rows
+    assert P3PSolver().solve_weighted(rows, np.ones(20)) is None
+    # One point off the line fixes the pose, unless it has no weight.
+    points[-1, 1] += 2.0
+    rows = PointRays(unit(points), points + offset).rows
+    parameters = P3PSolver().solve_weighted(rows, np.ones(20))
+    assert parameters is not None
+    np.testing.assert_allclose(
+        PoseParameters.rotations(parameters), np.eye(3), atol=1e-6
+    )
+    weights = np.ones(20)
+    weights[-1] = 0.0
+    assert P3PSolver().solve_weighted(rows, weights) is None

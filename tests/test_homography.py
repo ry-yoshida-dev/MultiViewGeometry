@@ -547,3 +547,21 @@ def test_invalid_settings_are_rejected() -> None:
         _ = PlanarPose(pose=pose, normal=np.ones(2), visible_count=1)
     with pytest.raises(ValueError):
         _ = PlanarPose(pose=pose, normal=None, visible_count=-1)
+
+
+def test_degenerate_rows_determine_no_homography() -> None:
+    scene = planar_scene(16, SceneKind.GENERIC, count=30)
+    rows = RayPairs(scene.first_rays, scene.second_rays).rows
+    solver = HomographySolver()
+    assert solver.solve_weighted(rows, np.ones(30)) is not None
+    # Three distinct pairs, however often each is repeated.
+    assert solver.solve_weighted(rows[np.arange(30) % 3], np.ones(30)) is None
+    # Every first ray but one in a plane: image points on a line.
+    first = np.column_stack(
+        [np.linspace(-0.5, 0.5, 30), np.linspace(0.1, 0.3, 30), np.ones(30)]
+    )
+    first[0, 1] += 0.4
+    first = unit(first)
+    second = unit(first @ scene.matrix.T)
+    collinear = RayPairs(first, second).rows
+    assert solver.solve_weighted(collinear, np.ones(30)) is None

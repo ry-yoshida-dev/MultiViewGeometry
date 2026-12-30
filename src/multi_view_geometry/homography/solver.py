@@ -15,6 +15,9 @@ from .distance import HomographyDistance
 from .matrix import RayHomography
 from .transfer import HomographyTransfer
 
+# Second smallest over largest singular value of the whitened linear system: rounding
+# leaves about 1e-11 where it vanishes, and rays in general position above 1e-2.
+_RANK_TOLERANCE = 1e-10
 _DEGENERACY_TOLERANCE = 1e-10
 _PARAMETER_COUNT = 9
 
@@ -124,11 +127,13 @@ class HomographySolver(Solver[RayPairs, RayHomography]):
             determine a homography.
         """
         is_used = np.greater(weights, 0.0)
-        candidates = None
-        if int(np.count_nonzero(is_used)) >= self.sample_size:
-            candidates = self.linear_matrices(
-                rows[np.newaxis, is_used], weights[np.newaxis, is_used]
-            )
+        if int(np.count_nonzero(is_used)) < self.sample_size:
+            return None
+        candidates, is_determined = self._linear_solutions(
+            rows[np.newaxis, is_used], weights[np.newaxis, is_used]
+        )
+        if not bool(is_determined.all()):
+            return None
         return self.refinement.solve(self, rows, weights, initial, candidates)
 
     @override
@@ -160,6 +165,15 @@ class HomographySolver(Solver[RayPairs, RayHomography]):
         Float64Array
             Oriented homographies of unit norm with shape (B, 9).
         """
+        return self._linear_solutions(samples, weights)[0]
+
+    @staticmethod
+    def _linear_solutions(
+        samples: Float64Array, weights: Float64Array
+    ) -> tuple[Float64Array, BoolArray]:
+        # The homographies of :meth:`linear_matrices` and whether each is the only
+        # one its rows allow: rays of all but one pair in a plane, or fewer than
+        # four distinct ones, leave a second null vector.
         first = samples[..., :3]
         second = samples[..., 3:]
         first_transforms, _ = RayWhitener.whitening(first, weights)
@@ -173,12 +187,12 @@ class HomographySolver(Solver[RayPairs, RayHomography]):
         triangular = np.linalg.qr(
             constraints.reshape(len(samples), -1, _PARAMETER_COUNT), mode="r"
         )
-        _, _, right = np.linalg.svd(triangular)
+        _, values, right = np.linalg.svd(triangular)
+        is_determined = np.greater(values[:, -2], _RANK_TOLERANCE * values[:, 0])
         conditioned = right[..., -1, :].reshape(-1, 3, 3)
         matrices = second_inverses @ conditioned @ first_transforms
-        return HomographyAlgebra.oriented(matrices, first, second, weights).reshape(
-            -1, _PARAMETER_COUNT
-        )
+        oriented = HomographyAlgebra.oriented(matrices, first, second, weights)
+        return (oriented.reshape(-1, _PARAMETER_COUNT), is_determined)
 
     def refinement_residuals(
         self, parameters: Float64Array, rows: Float64Array

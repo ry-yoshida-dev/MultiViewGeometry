@@ -173,14 +173,27 @@ class P3PSolver(Solver[PointRays, Pose]):
         -------
         Float64Array | None
             Parameters with shape (12,), or None when the weighted rows do not
-            determine a pose.
+            determine a pose, such as points on a line, about which the camera
+            could turn.
         """
+        if self._is_collinear(rows[np.greater(weights, 0.0), 3:]):
+            return None
         return self.refinement.solve(self, rows, weights, initial)
 
     @override
     def to_model(self, parameters: Float64Array) -> Pose:
         """Wrap pose parameters (12,) in a :class:`Pose`."""
         return Pose.from_parameters(parameters)
+
+    @staticmethod
+    def _is_collinear(points: Float64Array) -> bool:
+        # Whether points (N, 3) lie on a line up to the rounding of their coordinates.
+        if len(points) < 2:
+            return True
+        values = np.linalg.svd(points - np.mean(points, axis=0), compute_uv=False)
+        rounding = np.finfo(np.float64).eps * float(np.linalg.norm(points))
+        limit = max(_DEGENERACY_TOLERANCE * float(np.max(values)), rounding)
+        return int(np.count_nonzero(np.greater(values, limit))) < 2
 
     def refinement_residuals(
         self, parameters: Float64Array, rows: Float64Array
