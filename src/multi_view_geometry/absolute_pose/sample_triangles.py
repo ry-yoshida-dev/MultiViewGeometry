@@ -43,7 +43,7 @@ class SampleTriangles:
     squared_sides: Float64Array
 
     @classmethod
-    def of(cls, samples: Float64Array) -> SampleTriangles:
+    def from_samples(cls, samples: Float64Array) -> SampleTriangles:
         """Build the triangles of samples (B, 3, 6) of rows ``[ray, point]``."""
         rays = samples[..., :3]
         points = samples[..., 3:]

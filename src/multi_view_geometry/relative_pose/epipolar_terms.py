@@ -34,7 +34,7 @@ class EpipolarTerms:
     traces: Float64Array
 
     @classmethod
-    def of(cls, parameters: Float64Array, rows: Float64Array) -> EpipolarTerms:
+    def from_poses(cls, parameters: Float64Array, rows: Float64Array) -> EpipolarTerms:
         """
         Compute the terms of poses (K, 12) and unit rows (N, 6) by matrix products.
 

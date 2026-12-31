@@ -198,7 +198,7 @@ class HomographySolver(Solver[RayPairs, RayHomography]):
         self, parameters: Float64Array, rows: Float64Array
     ) -> Float64Array:
         """Return the residual vectors of the distance with shape (K, N, C)."""
-        return HomographyTransfer.of(rows).residuals(
+        return HomographyTransfer.from_rows(rows).residuals(
             parameters.reshape(-1, 3, 3), self.distance
         )
 
@@ -208,7 +208,7 @@ class HomographySolver(Solver[RayPairs, RayHomography]):
 
         The Jacobians (N, C, 8) are taken in the coordinates of :meth:`retract`.
         """
-        return HomographyTransfer.of(rows).linearization(
+        return HomographyTransfer.from_rows(rows).linearization(
             parameters.reshape(3, 3),
             HomographyAlgebra.tangents(parameters),
             self.distance,

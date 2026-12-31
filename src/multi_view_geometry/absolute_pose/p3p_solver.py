@@ -127,7 +127,7 @@ class P3PSolver(Solver[PointRays, Pose]):
     @override
     def solve_minimal(self, samples: Float64Array) -> Float64Array:
         """Solve each sample of three rows (B, 3, 6) for its poses (K, 12)."""
-        triangles = SampleTriangles.of(samples)
+        triangles = SampleTriangles.from_samples(samples)
         chords = triangles.chords[:, np.newaxis]
         squared_sides = triangles.squared_sides[:, np.newaxis]
         depths = LawOfCosines.refined(

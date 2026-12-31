@@ -108,7 +108,7 @@ class RelativePoseSolver(Solver[RayPairs, Pose], ABC):
         self, parameters: Float64Array, rows: Float64Array
     ) -> Float64Array:
         """Return the signed epipolar distances with shape (K, N, 1)."""
-        terms = EpipolarTerms.of(parameters, rows)
+        terms = EpipolarTerms.from_poses(parameters, rows)
         return terms.distances(self.distance)[..., np.newaxis]
 
     def linearize(self, parameters: Float64Array, rows: Float64Array) -> Linearization:

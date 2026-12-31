@@ -39,6 +39,6 @@ class HomographyResidualCalculator(ResidualCalculator):
         """
         Return the distances with shape (K, N) for homographies (K, 9) and rows (N, 6).
         """
-        return HomographyTransfer.of(rows).distances(
+        return HomographyTransfer.from_rows(rows).distances(
             parameters.reshape(-1, 3, 3), self.distance
         )

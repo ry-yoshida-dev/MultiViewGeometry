@@ -48,4 +48,4 @@ class EpipolarResidualCalculator(ResidualCalculator):
         Correspondences whose distance is undefined, with both rays along the
         translation, get zero if they satisfy the constraint and ``inf`` otherwise.
         """
-        return EpipolarTerms.of(parameters, rows).distances(self.distance)
+        return EpipolarTerms.from_poses(parameters, rows).distances(self.distance)

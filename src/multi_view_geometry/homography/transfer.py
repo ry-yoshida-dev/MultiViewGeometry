@@ -38,7 +38,7 @@ class HomographyTransfer:
     bases: Float64Array
 
     @classmethod
-    def of(cls, rows: Float64Array) -> HomographyTransfer:
+    def from_rows(cls, rows: Float64Array) -> HomographyTransfer:
         """Prepare the unit rows ``[f1, f2]`` (N, 6) for comparisons."""
         return cls(rows=rows, bases=LinearAlgebra.tangent_bases(rows[:, 3:]))
 
