@@ -36,7 +36,7 @@ class RayGroups:
     counts: IntegerArray
 
     @classmethod
-    def of(cls, indices: IntegerArray, count: int) -> RayGroups:
+    def from_indices(cls, indices: IntegerArray, count: int) -> RayGroups:
         """Group rays by their non-negative group indices (O,) below ``count``."""
         if indices.size == 0 or bool(np.all(indices[1:] >= indices[:-1])):
             order = np.arange(len(indices))
@@ -83,7 +83,7 @@ class RayGroups:
         )
         if np.any(np.less(indices, 0)) or np.any(np.greater_equal(indices, count)):
             raise ValueError(f"Invalid point indices: must lie in [0, {count}).")
-        return cls.of(indices, count)
+        return cls.from_indices(indices, count)
 
     @classmethod
     def single(cls, ray_count: int) -> RayGroups:

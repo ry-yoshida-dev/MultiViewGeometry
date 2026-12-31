@@ -241,7 +241,7 @@ def test_ray_groups_sum_and_find_the_widest_pair() -> None:
     sizes = np.array([0, 1, 2, 3, 5, 70, 129, 4])
     indices = generator.permutation(np.repeat(np.arange(len(sizes)), sizes))
     directions = unit(generator.normal(size=(len(indices), 3)) + [0.0, 0.0, 3.0])
-    groups = RayGroups.of(indices, len(sizes))
+    groups = RayGroups.from_indices(indices, len(sizes))
     np.testing.assert_array_equal(groups.counts, sizes)
     np.testing.assert_array_equal(groups.group_indices, indices)
     sums = groups.sums(directions)
